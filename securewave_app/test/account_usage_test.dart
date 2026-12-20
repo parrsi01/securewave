@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:securewave_app/services/account_usage.dart';
@@ -180,6 +181,29 @@ void main() {
     expect(find.byType(LinearProgressIndicator), findsNothing);
     store.dispose();
   });
+
+  for (final entry in {1250000000: '3.75 GB', 5100000000: '0 B'}.entries) {
+    testWidgets(
+        'Remaining allowance for ${entry.key} bytes and Escape navigation',
+        (tester) async {
+      final store = AccountUsageStore(UsageApi(summary(bytes: entry.key)));
+      addTearDown(store.dispose);
+      await store.initialize();
+      var back = 0;
+      await tester.pumpWidget(fixtureHost(SettingsView(
+          store: store,
+          location: 'Germany',
+          connectionStatus: 'Disconnected',
+          onBack: () => back++,
+          onRefresh: () {})));
+      await tester.pumpAndSettle();
+      final message = '${entry.value} remaining this month';
+      expect(find.byTooltip(message), findsOneWidget);
+      expect(find.bySemanticsLabel(message), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      expect(back, 1);
+    });
+  }
 
   testWidgets('settings navigation and refresh have named accessible actions',
       (tester) async {

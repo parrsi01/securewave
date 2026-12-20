@@ -20,6 +20,9 @@ class MonthlyUsageView extends StatelessWidget {
     final quota = summary?.quotaBytes;
     final percent =
         used == null || quota == null ? null : (used / quota).clamp(0.0, 1.0);
+    final remaining = used == null || quota == null
+        ? null
+        : '${formatDataBytes((quota - used).clamp(0, quota))} remaining this month';
     final label = used == null
         ? (store.loading
             ? 'Loading monthly usage…'
@@ -48,20 +51,23 @@ class MonthlyUsageView extends StatelessWidget {
         SizedBox(height: compact ? 4 : 8),
         Text(label,
             key: const ValueKey('monthly-usage-value'), style: AppTheme.body),
-        if (percent != null) ...[
+        if (percent != null && remaining != null) ...[
           SizedBox(height: compact ? 8 : 12),
-          Semantics(
-            label: label,
-            child: LinearProgressIndicator(
-              key: const ValueKey('monthly-usage-bar'),
-              value: percent,
-              minHeight: 8,
-              color: store.limitReached
-                  ? AppTheme.warning
-                  : AppTheme.accentPrimary,
-              backgroundColor: AppTheme.surfaceInteractive,
-            ),
-          ),
+          Tooltip(
+              message: remaining,
+              excludeFromSemantics: true,
+              child: Semantics(
+                label: remaining,
+                child: LinearProgressIndicator(
+                  key: const ValueKey('monthly-usage-bar'),
+                  value: percent,
+                  minHeight: 8,
+                  color: store.limitReached
+                      ? AppTheme.warning
+                      : AppTheme.accentPrimary,
+                  backgroundColor: AppTheme.surfaceInteractive,
+                ),
+              )),
         ],
         if (summary != null) ...[
           SizedBox(height: compact ? 4 : 8),

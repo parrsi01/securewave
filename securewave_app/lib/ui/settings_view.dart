@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../services/account_usage.dart';
 import 'monthly_usage.dart';
@@ -18,65 +19,71 @@ class SettingsView extends StatelessWidget {
   final VoidCallback onBack, onRefresh;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          backgroundColor: AppTheme.backgroundPrimary,
-          title: const Text('Settings'),
-          leading: MergeSemantics(
-              child: Semantics(
-                  label: 'Back to VPN',
-                  button: true,
-                  child: IconButton(
-                      tooltip: 'Back to VPN',
-                      onPressed: onBack,
-                      icon: const Icon(Icons.arrow_back)))),
-        ),
-        body: SafeArea(child: LayoutBuilder(builder: (context, viewport) {
-          final padding = AppTheme.outerPadding(viewport.maxWidth);
-          final wide = viewport.maxWidth >= 760 &&
-              MediaQuery.textScalerOf(context).scale(16) / 16 < 1.5;
-          final account = _section('Account', [
-            _row(context, 'Email', store.summary?.email ?? 'Loading account…'),
-            _row(context, 'Account type',
-                store.summary?.planName ?? 'Unavailable'),
-          ]);
-          final vpn = _section('VPN', [
-            _row(context, 'Location', location),
-            _row(context, 'Connection', connectionStatus),
-            _row(context, 'Protocol', 'WireGuard'),
-            _row(context, 'App version', '1.0.0'),
-          ]);
-          return SingleChildScrollView(
-            padding: EdgeInsets.symmetric(horizontal: padding, vertical: 16),
-            child: Center(
-                child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 800),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (wide)
-                      Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(child: account),
-                            const SizedBox(width: 32),
-                            Expanded(child: vpn),
-                          ])
-                    else ...[account, const SizedBox(height: 16), vpn],
-                    const SizedBox(height: 16),
-                    const Divider(),
-                    const SizedBox(height: 12),
-                    MonthlyUsageView(
-                        store: store, onRefresh: onRefresh, compact: true),
-                    const SizedBox(height: 16),
-                    Text(
-                        'Upload and download count toward your allowance. Usage stays saved after disconnecting or signing out.',
-                        style: AppTheme.smallBody),
-                  ]),
-            )),
-          );
-        })),
-      );
+  Widget build(BuildContext context) => CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): onBack},
+      child: Focus(
+          autofocus: true,
+          child: Scaffold(
+            appBar: AppBar(
+              backgroundColor: AppTheme.backgroundPrimary,
+              title: const Text('Settings'),
+              leading: MergeSemantics(
+                  child: Semantics(
+                      label: 'Back to VPN',
+                      button: true,
+                      child: IconButton(
+                          tooltip: 'Back to VPN',
+                          onPressed: onBack,
+                          icon: const Icon(Icons.arrow_back)))),
+            ),
+            body: SafeArea(child: LayoutBuilder(builder: (context, viewport) {
+              final padding = AppTheme.outerPadding(viewport.maxWidth);
+              final wide = viewport.maxWidth >= 760 &&
+                  MediaQuery.textScalerOf(context).scale(16) / 16 < 1.5;
+              final account = _section('Account', [
+                _row(context, 'Email',
+                    store.summary?.email ?? 'Loading account…'),
+                _row(context, 'Account type',
+                    store.summary?.planName ?? 'Unavailable'),
+              ]);
+              final vpn = _section('VPN', [
+                _row(context, 'Location', location),
+                _row(context, 'Connection', connectionStatus),
+                _row(context, 'Protocol', 'WireGuard'),
+                _row(context, 'App version', '1.0.0'),
+              ]);
+              return SingleChildScrollView(
+                padding:
+                    EdgeInsets.symmetric(horizontal: padding, vertical: 16),
+                child: Center(
+                    child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 800),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (wide)
+                          Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(child: account),
+                                const SizedBox(width: 32),
+                                Expanded(child: vpn),
+                              ])
+                        else ...[account, const SizedBox(height: 16), vpn],
+                        const SizedBox(height: 16),
+                        const Divider(),
+                        const SizedBox(height: 12),
+                        MonthlyUsageView(
+                            store: store, onRefresh: onRefresh, compact: true),
+                        const SizedBox(height: 16),
+                        Text(
+                            'Upload and download count toward your allowance. Usage stays saved after disconnecting or signing out.',
+                            style: AppTheme.smallBody),
+                      ]),
+                )),
+              );
+            })),
+          )));
 
   Widget _section(String title, List<Widget> rows) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
