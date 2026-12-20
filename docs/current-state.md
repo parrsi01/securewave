@@ -20,14 +20,18 @@ acceptance preserved a 7,611,344-byte monthly total after disconnect and repeat
 sign-in; a separate Free account returned zero. The live monthly API overlay
 is ready. Historical installed-package evidence below refers to the identified earlier builds.
 
-The [current 1.0.0 installer](releases/1.0.0-monthly-usage.md) was published on
-8 October from clean source `bd39779d`. It includes the persistent monthly
-usage/settings features and compact layouts. All 153 Flutter tests and all
-five source CI checks passed. The exact extracted release package passed two
-real traffic cycles, saved 6,927,428 bytes across repeat login, and verified
-account separation. Four public catalogs and three package routes select
-this build; older installer routes are retired. This is package/public-bundle
-acceptance, with no new installation or reboot claim.
+The [20 December 2026 installer](https://github.com/parrsi01/securewave/releases/tag/v1.0.0-monthly-a941ebd15e2a)
+keeps version 1.0.0 and adds remaining data on hover and for screen readers,
+plus Escape to exit Settings. Clean source `a941ebd1` passed 155 Flutter tests
+and [all five CI checks](https://github.com/parrsi01/securewave/actions/runs/50565218631).
+The extracted app passed two WireGuard cycles and retained 6,875,500 bytes
+after repeat login. A second account showed zero. The installed reporter
+matched exactly. The helper differed only in one GCC version digit in the
+non-loaded ELF .comment section. No fresh install or reboot was tested.
+
+Four public catalogs select the new build. All three package routes matched
+its SHA256, and 45 retired URLs returned 404, including the routes for the
+[October installer](releases/1.0.0-monthly-usage.md).
 
 ## Consolidated software checks
 

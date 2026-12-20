@@ -84,10 +84,9 @@ checks from installed-product evidence. Historical tests demonstrated real
 traffic, teardown, crash recovery, and final database persistence. Version
 1.0.0 is installed with matching package bytes; services, cold launch,
 authenticated Connect/Disconnect/Reconnect, real traffic and final backend
-usage persistence passed. The [current public installer](docs/releases/1.0.0-monthly-usage.md) includes
-the monthly usage/settings features and compact layouts, and passed exact-package
-automated live lifecycle and persistence tests on 8 October; installation, public-bundle
-testing and package-specific reboot evidence remain separate in that record.
+usage persistence passed. The [current public installer](https://securewaveapp.com/download.html)
+adds remaining data on hover and for screen readers, plus Escape to leave
+Settings. Reinstall the ARM64 DEB to update an existing 1.0.0 installation.
 
 The [technical monograph](docs/research/README.md) adopts the research-question,
 system-model, algorithm, and evaluation structure of

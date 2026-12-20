@@ -30,6 +30,7 @@ def verify():
         assert data, prefix
         assert hashlib.sha256(data).hexdigest() == ENTRY['checksum_sha256']
     retired = [
+        'securewave-vpn_1.0.0_arm64-monthly-bd39779d835c.deb',
         'securewave-vpn_1.0.0_arm64-ui-a8096ae5f8fa.deb',
         'securewave-vpn_1.0.0_arm64.deb', 'securewave-vpn_4.0.0+10_arm64.deb', 'securewave-vpn_4.0.0+11_arm64.deb',
         'securewave-vpn_4.0.0+12_arm64.deb', 'securewave-linux-arm64.deb',

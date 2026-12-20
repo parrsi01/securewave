@@ -4,13 +4,13 @@
     {
       "platform": "linux",
       "architecture": "arm64",
-      "filename": "securewave-vpn_1.0.0_arm64-monthly-bd39779d835c.deb",
-      "url": "/downloads/securewave-vpn_1.0.0_arm64-monthly-bd39779d835c.deb",
+      "filename": "securewave-vpn_1.0.0_arm64-monthly-a941ebd15e2a.deb",
+      "url": "/downloads/securewave-vpn_1.0.0_arm64-monthly-a941ebd15e2a.deb",
       "version": "1.0.0",
       "status": "available",
       "notes": "SecureWave VPN 1.0.0 for Ubuntu 24.04 ARM64 (aarch64). WireGuard client. Not compatible with Intel/AMD x64 or other operating systems.",
-      "checksum_sha256": "0e73134d1ff7fc3c9c9823431d50895d5e997b6ccb7e25361f5cecf763589b78",
-      "source_sha": "bd39779d835c8d118fe20b5b2d817c97c9abc3d7"
+      "checksum_sha256": "6c2ef5b731b7e082148a7cc6d71b247752c4ed5def1dd3e6d43b480a9f7218f1",
+      "source_sha": "a941ebd15e2a0c19d2dc12870c4d9336db246ef2"
     }
   ]
 }
