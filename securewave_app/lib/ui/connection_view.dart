@@ -10,14 +10,28 @@ import 'transfer_summary.dart';
 
 /// An explicit presentation mapping. Unrecognized native output is never shown.
 String safeVpnMessage(String message, {required bool canDisconnect}) {
+  const safe = {
+    'The VPN is controlled by another SecureWave window.',
+    'Could not verify VPN status. Check the Linux helper and keyring.',
+    'Unlock your Linux keyring and try again.',
+    'SecureWave took too long to respond. Try again.',
+    'SecureWave rejected the VPN request. Check for an app update.',
+    'Too many attempts. Wait a moment and try again.',
+    'No VPN server is available. Try again later.',
+  };
+  if (safe.contains(message)) return message;
   const known = {
+    'Could not verify internet connectivity and public egress.':
+        'Check your internet connection. SecureWave could not verify the public IP.',
+    'WireGuard tools are not installed on this Linux system.':
+        'Install wireguard-tools, then run Connection checks in Settings.',
     'Your 5 GB monthly allowance is used. It renews next month (UTC).':
         'Your 5 GB monthly allowance is used. It renews next month (UTC).',
     'Unable to reach SecureWave. Check your connection and try again.':
         'Unable to reach SecureWave. Check your connection and try again.',
     'SecureWave server error.': 'SecureWave server error.',
     'The Linux WireGuard helper is unavailable.':
-        'The Linux WireGuard helper is unavailable.',
+        'The Linux WireGuard helper is unavailable. Run Connection checks in Settings.',
     'SecureWave VPN is available on Linux only.':
         'SecureWave VPN is available on Linux only.',
     'The previous VPN session could not be verified.':
@@ -65,8 +79,13 @@ class ConnectionView extends StatelessWidget {
     this.recordingNotice,
     this.monthlyUsage,
     this.onSettings,
+    this.checking = false,
+    this.downRate,
+    this.upRate,
     this.sessionLabel = 'Session transfer',
   });
+  final bool checking;
+  final String? downRate, upRate;
   final VpnStatus status;
   final bool canDisconnect;
   final bool transitioning;
@@ -82,23 +101,27 @@ class ConnectionView extends StatelessWidget {
   final VoidCallback? onSettings;
   final String sessionLabel;
 
-  String get action => switch (status) {
-        VpnStatus.connecting => 'Connecting',
-        VpnStatus.disconnecting => 'Disconnecting',
-        _ => canDisconnect
-            ? 'Disconnect'
-            : status == VpnStatus.error
-                ? 'Try again'
-                : 'Connect',
-      };
+  String get action => checking
+      ? 'Checking'
+      : switch (status) {
+          VpnStatus.connecting => 'Connecting',
+          VpnStatus.disconnecting => 'Disconnecting',
+          _ => canDisconnect
+              ? 'Disconnect'
+              : status == VpnStatus.error
+                  ? 'Try again'
+                  : 'Connect',
+        };
 
-  String get headline => switch (status) {
-        VpnStatus.disconnected => 'Disconnected',
-        VpnStatus.connecting => 'Connecting',
-        VpnStatus.connected => 'Connected',
-        VpnStatus.disconnecting => 'Disconnecting',
-        VpnStatus.error => 'Connection error',
-      };
+  String get headline => checking
+      ? 'Checking VPN'
+      : switch (status) {
+          VpnStatus.disconnected => 'Disconnected',
+          VpnStatus.connecting => 'Connecting',
+          VpnStatus.connected => 'Connected',
+          VpnStatus.disconnecting => 'Disconnecting',
+          VpnStatus.error => 'Connection error',
+        };
 
   Color get stateColor => switch (status) {
         VpnStatus.connected => AppTheme.connected,
@@ -206,6 +229,8 @@ class ConnectionView extends StatelessWidget {
                       monthlyUsage: monthlyUsage,
                       sessionLabel: sessionLabel,
                       dense: true,
+                      downRate: downRate,
+                      upRate: upRate,
                     );
                     return SingleChildScrollView(
                       padding: EdgeInsets.symmetric(
@@ -227,7 +252,7 @@ class ConnectionView extends StatelessWidget {
                                               ? 200
                                               : 280,
                                           child: control),
-                                      const SizedBox(width: 24),
+                                      const SizedBox(width: 32),
                                       Expanded(child: information),
                                     ])
                               : Column(
@@ -321,8 +346,16 @@ class ConnectionView extends StatelessWidget {
                 child: Text(headline,
                     key: ValueKey(headline),
                     textAlign: TextAlign.center,
-                    style: AppTheme.type(compact ? 32 : 40, 600, 1.2,
-                        color: stateColor, spacing: -.6)),
+                    style: AppTheme.type(
+                        monthlyUsage != null
+                            ? (MediaQuery.sizeOf(context).width < 800 ? 22 : 27)
+                            : compact
+                                ? 32
+                                : 40,
+                        600,
+                        1.2,
+                        color: stateColor,
+                        spacing: -.6)),
               ),
             ),
           ],
@@ -343,6 +376,8 @@ class _ConnectionInformation extends StatelessWidget {
     this.monthlyUsage,
     required this.sessionLabel,
     this.dense = false,
+    this.downRate,
+    this.upRate,
   });
 
   final String productLabel;
@@ -354,6 +389,7 @@ class _ConnectionInformation extends StatelessWidget {
   final Widget? monthlyUsage;
   final String sessionLabel;
   final bool dense;
+  final String? downRate, upRate;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -413,6 +449,8 @@ class _ConnectionInformation extends StatelessWidget {
               available: countersAvailable,
               label: sessionLabel,
               compact: dense,
+              downRate: downRate,
+              upRate: upRate,
             ),
             if (recordingNotice != null) ...[
               const SizedBox(height: 12),

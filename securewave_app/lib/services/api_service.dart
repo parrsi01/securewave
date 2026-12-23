@@ -236,6 +236,11 @@ class ApiService {
     return token;
   }
 
+  Future<bool> checkReadiness() async {
+    final data = await _request('GET', '/ready', authenticated: false);
+    return data['status'] == 'ready' && data['database'] == 'connected';
+  }
+
   Future<void> checkSession() async {
     await _request('GET', '/auth/me');
   }
@@ -345,7 +350,7 @@ class ApiService {
         ),
       );
       final statusCode = response.statusCode ?? 0;
-      if (statusCode >= 400) {
+      if (statusCode < 200 || statusCode >= 300) {
         throw ApiException(
           _errorMessage(
             statusCode,
@@ -360,8 +365,15 @@ class ApiService {
       if (payload is Map) {
         return Map<String, dynamic>.from(payload);
       }
-      return const {};
-    } on DioException {
+      throw const ApiException(
+          'SecureWave returned an unexpected response. Try again later.');
+    } on DioException catch (error) {
+      if (error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.sendTimeout ||
+          error.type == DioExceptionType.receiveTimeout) {
+        throw const ApiException(
+            'SecureWave took too long to respond. Try again.');
+      }
       throw const ApiException(
         'Unable to reach SecureWave. Check your connection and try again.',
       );
@@ -391,6 +403,9 @@ class ApiService {
       return 'An account with this email already exists.';
     }
     if (statusCode == 400 || statusCode == 422) {
+      if (path.startsWith('/vpn/')) {
+        return 'SecureWave rejected the VPN request. Check for an app update.';
+      }
       return 'Check the email and password fields and try again.';
     }
     if (statusCode == 429) {
@@ -398,6 +413,9 @@ class ApiService {
     }
     if (statusCode == 402 && path.startsWith('/vpn/')) {
       return 'Your 5 GB monthly allowance is used. It renews next month (UTC).';
+    }
+    if (statusCode == 503 && path == '/vpn/config') {
+      return 'No VPN server is available. Try again later.';
     }
     if (statusCode >= 500) return 'SecureWave server error.';
     return 'SecureWave could not complete the request (HTTP $statusCode).';

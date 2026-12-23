@@ -80,7 +80,8 @@ class AccountUsageStore extends ChangeNotifier {
   String? notice;
   bool loading = true;
   bool _disposed = false;
-  bool _refreshing = false;
+  Future<void>? _request;
+  bool get refreshing => _request != null;
   int? _owner;
   String get _key => 'monthly_usage_pending_v1_$_owner';
 
@@ -106,7 +107,23 @@ class AccountUsageStore extends ChangeNotifier {
   String? get syncNotice =>
       notice ?? (pendingBytes > 0 ? 'Saving latest measured usage…' : null);
 
-  Future<void> initialize() async {
+  Future<void> initialize() => refresh();
+
+  // Join an in-flight update, including the first request after an offline start.
+  Future<void> refresh() {
+    if (_disposed) return Future.value();
+    if (_request != null) return _request!;
+    final result = _owner == null ? _initialize() : _refresh();
+    _request = result.whenComplete(() {
+      _request = null;
+      loading = false;
+      _changed();
+    });
+    _changed();
+    return _request!;
+  }
+
+  Future<void> _initialize() async {
     try {
       final first = await api.fetchMonthlyUsage();
       if (_disposed) return;
@@ -129,30 +146,25 @@ class AccountUsageStore extends ChangeNotifier {
         }
       }
       notice = null;
-      if (_observations.isNotEmpty) await refresh();
+      if (_observations.isNotEmpty) await _refresh();
     } catch (_) {
       notice = 'Monthly usage is unavailable. Retry when you are online.';
-    } finally {
-      loading = false;
-      _changed();
     }
   }
 
-  Future<void> refresh() async {
-    if (_refreshing || _disposed) return;
-    if (_owner == null) return initialize();
-    _refreshing = true;
+  Future<void> _refresh() async {
     try {
-      final next =
-          await api.fetchMonthlyUsage(sessionIds: _observations.keys.toList());
+      final requested = _observations.keys.toSet();
+      final next = await api.fetchMonthlyUsage(sessionIds: requested.toList());
       if (_disposed) return;
       if (next.userId != _owner) throw const FormatException('Account changed');
       summary = next;
       _observations.removeWhere((id, observation) {
         final saved = next.tracked[id];
         return observation.period != next.periodStart ||
-            saved == null ||
-            (observation.finalized &&
+            (saved == null && requested.contains(id)) ||
+            (saved != null &&
+                observation.finalized &&
                 saved.finished &&
                 saved.sent >= observation.sent &&
                 saved.received >= observation.received);
@@ -163,9 +175,6 @@ class AccountUsageStore extends ChangeNotifier {
       if (!_disposed) {
         notice = 'Showing saved usage. Updates will retry automatically.';
       }
-    } finally {
-      _refreshing = false;
-      _changed();
     }
   }
 

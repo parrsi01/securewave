@@ -1,0 +1,15 @@
+#!/bin/bash
+# Explicit administrator action for package managers without SUDO_USER.
+set -euo pipefail
+if [[ "$EUID" != 0 || $# != 1 || -z "$1" || "$1" == -* ]]; then
+  echo "Usage: sudo securewave-authorize USER" >&2
+  exit 2
+fi
+uid="$(id -u -- "$1")"
+[[ "$uid" != 0 ]] || { echo 'Choose a non-root desktop account.' >&2; exit 1; }
+file=/etc/securewave/helper-users
+[[ -f "$file" && ! -L "$file" && "$(stat -c %u:%a "$file")" == 0:644 ]] ||
+  { echo 'Repair the SecureWave installation first.' >&2; exit 1; }
+usermod -a -G securewave -- "$1"
+grep -Fxq "$uid" "$file" || printf '%s\n' "$uid" >> "$file"
+echo 'Sign out of Linux and sign back in to activate WireGuard access.'

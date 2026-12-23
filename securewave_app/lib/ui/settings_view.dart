@@ -13,7 +13,11 @@ class SettingsView extends StatelessWidget {
       required this.location,
       required this.connectionStatus,
       required this.onBack,
+      this.onChecks,
+      this.refreshingDisabled = false,
       required this.onRefresh});
+  final bool refreshingDisabled;
+  final VoidCallback? onChecks;
   final AccountUsageStore store;
   final String location, connectionStatus;
   final VoidCallback onBack, onRefresh;
@@ -27,6 +31,13 @@ class SettingsView extends StatelessWidget {
             appBar: AppBar(
               backgroundColor: AppTheme.backgroundPrimary,
               title: const Text('Settings'),
+              actions: [
+                IconButton(
+                    tooltip: 'Connection checks',
+                    onPressed: onChecks,
+                    icon: const Icon(Icons.troubleshoot_outlined)),
+                const SizedBox(width: 12),
+              ],
               leading: MergeSemantics(
                   child: Semantics(
                       label: 'Back to VPN',
@@ -41,8 +52,11 @@ class SettingsView extends StatelessWidget {
               final wide = viewport.maxWidth >= 760 &&
                   MediaQuery.textScalerOf(context).scale(16) / 16 < 1.5;
               final account = _section('Account', [
-                _row(context, 'Email',
-                    store.summary?.email ?? 'Loading account…'),
+                _row(
+                    context,
+                    'Email',
+                    store.summary?.email ??
+                        (store.loading ? 'Loading account…' : 'Unavailable')),
                 _row(context, 'Account type',
                     store.summary?.planName ?? 'Unavailable'),
               ]);
@@ -74,7 +88,10 @@ class SettingsView extends StatelessWidget {
                         const Divider(),
                         const SizedBox(height: 12),
                         MonthlyUsageView(
-                            store: store, onRefresh: onRefresh, compact: true),
+                            store: store,
+                            onRefresh: onRefresh,
+                            compact: true,
+                            disabled: refreshingDisabled),
                         const SizedBox(height: 16),
                         Text(
                             'Upload and download count toward your allowance. Usage stays saved after disconnecting or signing out.',

@@ -131,14 +131,14 @@ class AuthForm extends StatelessWidget {
                             const Align(
                                 alignment: Alignment.centerLeft,
                                 child: BrandWordmark()),
-                            const SizedBox(height: 32),
+                            const SizedBox(height: 20),
                             Text(registering ? 'Create account' : 'Sign in',
                                 style: AppTheme.pageTitle),
                             const SizedBox(height: 8),
                             Text(
                                 registering
-                                    ? 'Create your SecureWave account.'
-                                    : 'Sign in to use SecureWave.',
+                                    ? 'Get 5 GB of free WireGuard data each month.'
+                                    : 'Use your SecureWave account to connect on Linux.',
                                 style: AppTheme.smallBody),
                             const SizedBox(height: 24),
                             ...fields,
@@ -207,5 +207,39 @@ class AuthForm extends StatelessWidget {
             );
           }),
         ),
+      );
+}
+
+class KeyringRecovery extends StatelessWidget {
+  const KeyringRecovery(
+      {super.key, required this.clearing, required this.onRetry});
+
+  final bool clearing;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Center(
+            child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const BrandWordmark(),
+                    const SizedBox(height: 24),
+                    Text('Unlock your Linux keyring',
+                        style: AppTheme.pageTitle),
+                    const SizedBox(height: 12),
+                    UiFeedback(clearing
+                        ? 'Sign-out is incomplete. Unlock the desktop keyring and retry to remove the saved session.'
+                        : 'SecureWave needs access to your desktop keyring. Unlock it or start a Secret Service provider, then retry.'),
+                    const SizedBox(height: 24),
+                    FilledButton(
+                        onPressed: onRetry,
+                        child: Text(clearing ? 'Retry sign-out' : 'Try again')),
+                  ])),
+        )),
       );
 }

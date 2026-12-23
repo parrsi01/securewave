@@ -1,0 +1,56 @@
+name: Linux candidates
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'securewave_app/**'
+      - '.github/workflows/linux-packages.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+            rpm: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            rpm: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          test "$(dpkg --print-architecture)" = "${{ matrix.arch }}"
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev rpm cpio
+      - name: Bootstrap Flutter 3.41.4 for this CPU
+        run: |
+          git clone --depth 1 --branch 3.41.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = ff37bef603469fb030f2b72995ab929ccfc227f0
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" config --enable-linux-desktop --no-analytics
+      - run: make test-native
+      - name: Test and build native candidates
+        working-directory: securewave_app
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub --reporter expanded
+          bash scripts/build_deb.sh
+          bash scripts/build_rpm.sh build/packaging/*.deb
+          bash scripts/verify_packages.sh "${{ matrix.arch }}" "${{ matrix.rpm }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: securewave-linux-${{ matrix.arch }}-${{ github.sha }}
+          path: securewave_app/build/packaging/securewave-vpn*
+          if-no-files-found: error
+          retention-days: 14

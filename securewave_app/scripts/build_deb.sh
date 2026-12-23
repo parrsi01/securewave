@@ -12,7 +12,7 @@ require_command() {
   }
 }
 
-for command in flutter wg wg-quick dpkg-deb dpkg sha256sum; do
+for command in flutter python3 dpkg-deb dpkg sha256sum; do
   require_command "$command"
 done
 
@@ -32,15 +32,33 @@ export TZ=UTC
 export LC_ALL=C
 
 api_url="${SECUREWAVE_API_BASE_URL:-https://api.securewaveapp.com/api}"
-if [[ "$api_url" == *"localhost"* || "$api_url" == *"127.0.0.1"* || "$api_url" == *"<"* ]]; then
-  echo "ERROR: refuse to package a local or placeholder API URL: $api_url" >&2
-  echo "Set SECUREWAVE_API_BASE_URL to the beta backend URL for a portable package." >&2
+# The independently installed usage reporter talks to this same endpoint.
+if [[ "$api_url" != "https://api.securewaveapp.com/api" ]]; then
+  echo "Release app and usage reporter must use the same production API." >&2
   exit 1
 fi
 
-flutter pub get
-flutter build linux --release \
+arch="$(dpkg --print-architecture)"
+case "$arch" in
+  amd64) target=x64 ;;
+  arm64) target=arm64 ;;
+  *) echo "Unsupported build host: $arch" >&2; exit 1 ;;
+esac
+
+flutter pub get --enforce-lockfile
+flutter build linux --release --no-pub \
   --dart-define=SECUREWAVE_API_BASE_URL="$api_url"
+bundle_dir="build/linux/$target/release/bundle"
+if [[ "${1:-}" == --cross-amd64 ]]; then
+  [[ "$arch" == arm64 ]] || { echo "Cross-build requires ARM64." >&2; exit 1; }
+  bash scripts/cross_amd64.sh
+  arch=amd64
+  bundle_dir="build/linux/cross-amd64/release/bundle"
+elif [[ $# != 0 ]]; then
+  echo "Usage: build_deb.sh [--cross-amd64]" >&2
+  exit 1
+fi
+python3 scripts/check_linux_bundle.py "$bundle_dir" "$arch"
 
 # Capture provenance after dependency resolution and compilation so a build
 # step that unexpectedly changes tracked source can never be marked clean.
@@ -55,27 +73,14 @@ if git -C "$REPO_ROOT" rev-parse HEAD >/dev/null 2>&1; then
   fi
 fi
 
-bundle_dir=""
-for candidate in build/linux/*/release/bundle; do
-  if [[ -d "$candidate" ]]; then
-    bundle_dir="$candidate"
-    break
-  fi
-done
-if [[ -z "$bundle_dir" ]]; then
-  echo "ERROR: Flutter Linux bundle not found under build/linux/*/release/bundle." >&2
-  exit 1
-fi
-
 version="$(awk '/^version:/ {print $2; exit}' pubspec.yaml)"
 [[ -n "$version" ]] || {
   echo "ERROR: unable to read version from pubspec.yaml." >&2
   exit 1
 }
 
-arch="$(dpkg --print-architecture)"
 package_name="securewave-vpn"
-package_root="$ROOT_DIR/build/packaging/deb"
+package_root="$ROOT_DIR/build/packaging/deb-$arch"
 output_dir="$ROOT_DIR/build/packaging"
 output_file="$output_dir/${package_name}_${version}_${arch}.deb"
 
@@ -131,7 +136,8 @@ Version: $version
 Section: net
 Priority: optional
 Architecture: $arch
-Depends: python3, wireguard-tools, iproute2, iptables, systemd, systemd-resolved, libgtk-3-0t64, libsecret-1-0, libegl1, libgles2
+Depends: ca-certificates, python3, wireguard-tools, iproute2, iptables, systemd, systemd-resolved, libgtk-3-0t64, libsecret-1-0, libegl1, libgles2, libgl1, libstdc++6 (>= 13), libglib2.0-0t64
+Recommends: gnome-keyring
 Maintainer: SecureWave Release <release@securewave.app>
 Description: SecureWave WireGuard Linux beta client
  A small Linux beta client with one authenticated WireGuard runtime.
@@ -147,6 +153,8 @@ Icon=securewave-vpn
 Terminal=false
 DESKTOP
 
+install -D -m 0755 "$ROOT_DIR/packaging/linux/securewave-authorize" \
+  "$package_root/usr/sbin/securewave-authorize"
 if [[ -f "$ROOT_DIR/assets/icon.png" ]]; then
   install -m 0644 "$ROOT_DIR/assets/icon.png" \
     "$package_root/usr/share/icons/hicolor/256x256/apps/securewave-vpn.png"
@@ -237,7 +245,10 @@ fi
 if [[ -n "$allowed_user" && "$allowed_user" != root ]] && id "$allowed_user" >/dev/null 2>&1; then
   uid="$(id -u "$allowed_user")"
   grep -qx "$uid" "$AUTH_FILE" 2>/dev/null || printf '%s\n' "$uid" >> "$AUTH_FILE"
-  usermod -a -G "$RUNTIME_GROUP" "$allowed_user" || true
+  usermod -a -G "$RUNTIME_GROUP" "$allowed_user"
+  echo "Sign out of Linux and sign back in to activate WireGuard access."
+else
+  echo "No desktop user detected. Run sudo securewave-authorize USER, then sign out and back in." >&2
 fi
 
 install -d -o root -g "$RUNTIME_GROUP" -m 0750 "$RUNTIME_DIR"
@@ -297,13 +308,14 @@ set -euo pipefail
 case "${1:-}" in
   remove|purge)
     if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
-      systemctl disable --now securewave-usage-reporter.service
-  systemctl disable --now securewave-helper.service >/dev/null 2>&1 || true
+      systemctl disable --now securewave-usage-reporter.service >/dev/null 2>&1 || true
+      systemctl disable --now securewave-helper.service >/dev/null 2>&1 || true
       systemctl daemon-reload >/dev/null 2>&1 || true
     fi
     rm -f /etc/systemd/system/securewave-usage-reporter.service
     rm -f /usr/local/libexec/securewave-usage-reporter.py
     rm -f /etc/systemd/system/securewave-helper.service
+    systemctl daemon-reload >/dev/null 2>&1 || true
     rm -f /usr/lib/tmpfiles.d/securewave-helper.conf
     rm -f /usr/local/libexec/securewave-wg-quick.contract
     rm -f /usr/local/libexec/securewave-helperd

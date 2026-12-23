@@ -338,7 +338,7 @@ static gboolean helper_request(const Fields& request,
     if (detail) {
       if (saved_errno == ENOENT || saved_errno == ECONNREFUSED) {
         *detail = g_strdup(
-            "SecureWave helper service is not running. Install the SecureWave .deb package for full no-prompt VPN routing, then retry.");
+            "SecureWave helper service is not running. Install the SecureWave system package for full no-prompt VPN routing, then retry.");
       } else if (saved_errno == EACCES || saved_errno == EPERM) {
         *detail = g_strdup(
             "Current user is not authorized for the SecureWave helper service. Reinstall SecureWave or add the user to the securewave group.");
@@ -653,11 +653,11 @@ static void respond_runtime_install_state(FlMethodCall* method_call) {
     message = g_strdup("SecureWave VPN helper service is installed.");
   } else if (!payload_available) {
     message = g_strdup(
-        "This portable Linux build can run the SecureWave UI only. Install the SecureWave .deb package for full no-prompt VPN routing.");
+        "This portable Linux build can run the SecureWave UI only. Install the SecureWave system package for full no-prompt VPN routing.");
   } else if (!helper_daemon_installed() || !service_seen) {
     message = g_strdup(probe_detail != nullptr
                            ? probe_detail
-                           : "SecureWave VPN helper service is bundled but not installed or running. Install or repair the SecureWave .deb package.");
+                           : "SecureWave VPN helper service is bundled but not installed or running. Install or repair the SecureWave system package.");
   } else {
     message = g_strdup_printf(
         "SecureWave VPN helper is out of date (contract %u, need %u).",
@@ -690,7 +690,7 @@ static void respond_runtime_install_via_deb(FlMethodCall* method_call) {
   respond_error(
       method_call,
       "runtime_install_requires_deb",
-      "SecureWave helper installation is handled by the SecureWave .deb package. Install or repair the .deb once; the app will not request administrator privileges at connect time.",
+      "SecureWave helper installation is handled by the SecureWave system package. Install or repair the system package once; the app will not request administrator privileges at connect time.",
       nullptr);
 }
 
@@ -955,7 +955,11 @@ static void respond_runtime_status(
   HelperResponse response {};
   g_autofree gchar* detail = nullptr;
   const gboolean ok = helper_operation("wireguard.status", args, &response, &detail);
-  const std::string status = ok ? field(response.fields, "status") : "disconnected";
+  const std::string status = ok ? field(response.fields, "status") : "error";
+  if (status != "connected" && status != "disconnected") {
+    respond_error(method_call, "status_unavailable", "Cannot verify the VPN status.", nullptr);
+    return;
+  }
 
   g_autoptr(FlValue) value = fl_value_new_map();
   fl_value_set_string_take(
@@ -963,9 +967,7 @@ static void respond_runtime_status(
       "status",
       fl_value_new_string(status == "connected" ? "connected" : "disconnected"));
   fl_value_set_string_take(value, "protocol", fl_value_new_string(protocol));
-  if (!ok && detail != nullptr) {
-    fl_value_set_string_take(value, "message", fl_value_new_string(detail));
-  }
+
   g_autoptr(FlMethodResponse) method_response = FL_METHOD_RESPONSE(
       fl_method_success_response_new(value));
   fl_method_call_respond(method_call, method_response, nullptr);

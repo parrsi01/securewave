@@ -11,12 +11,15 @@ class TransferSummary extends StatelessWidget {
     required this.available,
     this.label = 'Session transfer',
     this.compact = false,
+    this.downRate,
+    this.upRate,
   });
   final String download;
   final String upload;
   final bool available;
   final String label;
   final bool compact;
+  final String? downRate, upRate;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -27,8 +30,8 @@ class TransferSummary extends StatelessWidget {
           LayoutBuilder(builder: (context, constraints) {
             final stacked = constraints.maxWidth < (compact ? 240 : 360) ||
                 MediaQuery.textScalerOf(context).scale(16) / 16 >= 1.5;
-            final down = _value('Download', download, Icons.south);
-            final up = _value('Upload', upload, Icons.north);
+            final down = _value('Download', download, Icons.south, downRate);
+            final up = _value('Upload', upload, Icons.north, upRate);
             return stacked
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -42,8 +45,10 @@ class TransferSummary extends StatelessWidget {
         ],
       );
 
-  Widget _value(String label, String value, IconData icon) => Semantics(
-        label: '$label recorded VPN transfer: $value',
+  Widget _value(String label, String value, IconData icon, String? rate) =>
+      Semantics(
+        label:
+            '$label recorded VPN transfer: $value${rate == null ? '' : ', $rate'}',
         excludeSemantics: true,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -60,6 +65,11 @@ class TransferSummary extends StatelessWidget {
                         ? AppTheme.transfer.copyWith(fontSize: 22)
                         : AppTheme.transfer)
                     : AppTheme.smallBody),
+            if (rate != null)
+              Text(rate,
+                  style: AppTheme.caption.copyWith(
+                      fontFamily: 'JetBrainsMono',
+                      color: AppTheme.accentPrimary)),
           ],
         ),
       );

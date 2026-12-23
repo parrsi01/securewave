@@ -1,6 +1,8 @@
 # SecureWave Linux App — 1.0.0
 
-The current package targets Ubuntu 24.04 ARM64 and uses WireGuard.
+The published package targets Ubuntu 24.04 ARM64 and uses WireGuard.
+See [Linux desktop readiness](../docs/development/linux-readiness.md) for the
+native x64 and ARM64 builds, experimental RPMs and validation requirements.
 It defaults to the live API at `https://api.securewaveapp.com/api`.
 
 Build `securewave-vpn_1.0.0_arm64.deb` using the procedure below. Install a reviewed candidate with `sudo apt install ./<filename>`

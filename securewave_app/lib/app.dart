@@ -6,6 +6,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'services/api_service.dart';
 import 'services/vpn_service.dart';
 import 'services/account_usage.dart';
+import 'services/transfer_rate.dart';
+import 'ui/diagnostics.dart';
 import 'ui/theme.dart';
 import 'ui/auth_form.dart';
 import 'ui/connection_view.dart';
@@ -13,7 +15,14 @@ import 'ui/monthly_usage.dart';
 import 'ui/settings_view.dart';
 
 class SecureWaveApp extends StatefulWidget {
-  const SecureWaveApp({super.key, this.api});
+  const SecureWaveApp(
+      {super.key,
+      this.api,
+      this.vpn,
+      this.storage = const FlutterSecureStorage()});
+
+  final VpnService? vpn;
+  final FlutterSecureStorage storage;
 
   final ApiService? api;
 
@@ -23,13 +32,28 @@ class SecureWaveApp extends StatefulWidget {
 
 class _SecureWaveAppState extends State<SecureWaveApp> {
   static const _tokenKey = 'access_token';
-  static const _storage = FlutterSecureStorage();
+  FlutterSecureStorage get _storage => widget.storage;
 
   late final ApiService _api = widget.api ?? ApiService();
+  final _vpn = VpnService();
   String? _token;
   bool _loading = true;
   bool _signInAfterLogout = false;
   String? _authNotice;
+  bool _storageBlocked = false;
+  bool _clearing = false;
+
+  void _keyringFailure({bool clearing = false}) {
+    _api.setAccessToken(null);
+    if (mounted) {
+      setState(() {
+        _loading = false;
+        _token = null;
+        _storageBlocked = true;
+        _clearing = clearing;
+      });
+    }
+  }
 
   @override
   void initState() {
@@ -38,7 +62,16 @@ class _SecureWaveAppState extends State<SecureWaveApp> {
   }
 
   Future<void> _restoreSession() async {
-    final token = await _storage.read(key: _tokenKey);
+    String? token;
+    try {
+      token = await _storage
+          .read(key: _tokenKey)
+          .timeout(const Duration(seconds: 12));
+    } catch (_) {
+      _keyringFailure();
+      return;
+    }
+    if (!mounted) return;
     if (token != null && token.isNotEmpty) {
       _api.setAccessToken(token);
       try {
@@ -46,10 +79,8 @@ class _SecureWaveAppState extends State<SecureWaveApp> {
         _token = token;
       } on ApiException catch (error) {
         if (error.unauthorized) {
-          _api.setAccessToken(null);
-          await _storage.delete(key: _tokenKey);
-          _signInAfterLogout = true;
-          _authNotice = 'Your session has expired. Sign in to continue.';
+          await _expireSession();
+          return;
         } else {
           _token = token;
         }
@@ -57,12 +88,21 @@ class _SecureWaveAppState extends State<SecureWaveApp> {
         _token = token;
       }
     }
-    if (mounted) setState(() => _loading = false);
+    if (mounted) {
+      setState(() {
+        _loading = false;
+        _storageBlocked = false;
+      });
+    }
   }
 
   Future<void> _acceptSession(String token) async {
+    try {
+      await _storage.write(key: _tokenKey, value: token);
+    } catch (_) {
+      throw const ApiException('Unlock your Linux keyring and sign in again.');
+    }
     _api.setAccessToken(token);
-    await _storage.write(key: _tokenKey, value: token);
     if (mounted) {
       setState(() {
         _token = token;
@@ -73,9 +113,16 @@ class _SecureWaveAppState extends State<SecureWaveApp> {
 
   Future<void> _clearSession({bool signIn = false, String? notice}) async {
     _api.setAccessToken(null);
-    await _storage.delete(key: _tokenKey);
+    try {
+      await _storage.delete(key: _tokenKey);
+    } catch (_) {
+      _keyringFailure(clearing: true);
+      return;
+    }
     if (mounted) {
       setState(() {
+        _loading = false;
+        _storageBlocked = false;
         _token = null;
         _authNotice = notice;
         if (signIn) _signInAfterLogout = true;
@@ -98,17 +145,27 @@ class _SecureWaveAppState extends State<SecureWaveApp> {
       theme: AppTheme.dark,
       home: _loading
           ? const _LoadingView()
-          : _token == null
-              ? _AuthView(
-                  onAuthenticated: _acceptSession,
-                  initiallyRegistering: !_signInAfterLogout,
-                  initialNotice: _authNotice,
-                )
-              : _HomeView(
-                  api: _api,
-                  onLogout: _logout,
-                  onSessionExpired: _expireSession,
-                ),
+          : _storageBlocked
+              ? KeyringRecovery(
+                  clearing: _clearing,
+                  onRetry: () {
+                    setState(() => _loading = true);
+                    unawaited(_clearing ? _logout() : _restoreSession());
+                  })
+              : _token == null
+                  ? _AuthView(
+                      api: _api,
+                      onAuthenticated: _acceptSession,
+                      initiallyRegistering: !_signInAfterLogout,
+                      initialNotice: _authNotice,
+                    )
+                  : _HomeView(
+                      api: _api,
+                      vpn: widget.vpn ?? _vpn,
+                      storage: _storage,
+                      onLogout: _logout,
+                      onSessionExpired: _expireSession,
+                    ),
     );
   }
 }
@@ -124,11 +181,13 @@ class _LoadingView extends StatelessWidget {
 
 class _AuthView extends StatefulWidget {
   const _AuthView({
+    required this.api,
     required this.onAuthenticated,
     required this.initiallyRegistering,
     this.initialNotice,
   });
 
+  final ApiService api;
   final Future<void> Function(String token) onAuthenticated;
   final bool initiallyRegistering;
   final String? initialNotice;
@@ -142,7 +201,9 @@ class _AuthViewState extends State<_AuthView> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _confirmation = TextEditingController();
-  final _api = ApiService();
+  ApiService get _api => widget.api;
+  bool _reveal = false;
+  bool _revealConfirmation = false;
   bool _registering = true;
   bool _busy = false;
   String? _error;
@@ -164,7 +225,7 @@ class _AuthViewState extends State<_AuthView> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_busy || !_formKey.currentState!.validate()) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -179,6 +240,8 @@ class _AuthViewState extends State<_AuthView> {
         if (mounted) {
           setState(() {
             _registering = false;
+            _reveal = _revealConfirmation = false;
+            _confirmation.clear();
             _notice = 'Account created. Sign in to continue.';
           });
         }
@@ -217,6 +280,9 @@ class _AuthViewState extends State<_AuthView> {
       onSubmit: _submit,
       onSwitchMode: () => setState(() {
         _registering = !_registering;
+        _reveal = _revealConfirmation = false;
+        _confirmation.clear();
+
         _error = null;
         _notice = null;
       }),
@@ -226,6 +292,7 @@ class _AuthViewState extends State<_AuthView> {
             label: 'Email',
             child: TextFormField(
               controller: _email,
+              readOnly: _busy,
               keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.next,
               autofillHints: const [AutofillHints.username],
@@ -234,7 +301,8 @@ class _AuthViewState extends State<_AuthView> {
               ),
               validator: (value) {
                 final email = value?.trim() ?? '';
-                return email.contains('@') && email.contains('.')
+                return RegExp(r'^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$')
+                        .hasMatch(email)
                     ? null
                     : 'Enter a valid email address.';
               },
@@ -250,14 +318,28 @@ class _AuthViewState extends State<_AuthView> {
               onFieldSubmitted: (_) {
                 if (!_registering && !_busy) _submit();
               },
-              obscureText: true,
+              obscureText: !_reveal,
+              readOnly: _busy,
+              enableSuggestions: false,
+              autocorrect: false,
               autofillHints: [
                 _registering
                     ? AutofillHints.newPassword
                     : AutofillHints.password,
               ],
-              decoration: const InputDecoration(
-                hintText: 'At least 8 characters',
+              decoration: InputDecoration(
+                suffixIcon: IconButton(
+                    tooltip: _reveal ? 'Hide password' : 'Show password',
+                    onPressed:
+                        _busy ? null : () => setState(() => _reveal = !_reveal),
+                    icon: Icon(
+                        _reveal
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                        size: 20)),
+                hintText: _registering
+                    ? 'At least 8 characters'
+                    : 'Enter your password',
               ),
               validator: (value) {
                 final password = value ?? '';
@@ -267,10 +349,6 @@ class _AuthViewState extends State<_AuthView> {
                 return null;
               },
             )),
-        if (_registering) ...[
-          const SizedBox(height: 8),
-          Text('Use at least 8 characters.', style: AppTheme.caption)
-        ],
         if (_registering) ...[
           const SizedBox(height: 16),
           const _FieldLabel('Confirm password'),
@@ -282,8 +360,24 @@ class _AuthViewState extends State<_AuthView> {
                 onFieldSubmitted: (_) {
                   if (!_busy) _submit();
                 },
-                obscureText: true,
-                decoration: const InputDecoration(
+                readOnly: _busy,
+                enableSuggestions: false,
+                autocorrect: false,
+                obscureText: !_revealConfirmation,
+                decoration: InputDecoration(
+                  suffixIcon: IconButton(
+                      tooltip: _revealConfirmation
+                          ? 'Hide confirmation'
+                          : 'Show confirmation',
+                      onPressed: _busy
+                          ? null
+                          : () => setState(
+                              () => _revealConfirmation = !_revealConfirmation),
+                      icon: Icon(
+                          _revealConfirmation
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                          size: 20)),
                   hintText: 'Enter the password again',
                 ),
                 validator: (value) =>
@@ -310,11 +404,15 @@ class _FieldLabel extends StatelessWidget {
 class _HomeView extends StatefulWidget {
   const _HomeView({
     required this.api,
+    required this.vpn,
+    required this.storage,
     required this.onLogout,
     required this.onSessionExpired,
   });
 
   final ApiService api;
+  final VpnService vpn;
+  final FlutterSecureStorage storage;
   final Future<void> Function() onLogout;
   final Future<void> Function() onSessionExpired;
 
@@ -323,24 +421,28 @@ class _HomeView extends StatefulWidget {
 }
 
 class _HomeViewState extends State<_HomeView> {
-  static const _storage = FlutterSecureStorage();
+  FlutterSecureStorage get _storage => widget.storage;
   static const _baselineKey = 'vpn_baseline_public_ip';
   static const _wireGuardPrivateKeyPrefix = 'wireguard_private_key_user_';
 
-  final _vpn = VpnService();
+  VpnService get _vpn => widget.vpn;
+  final _clock = Stopwatch();
+  final _rate = TransferRate();
+  bool _restoring = true;
+  bool _retryRestore = false;
   VpnStatus _status = VpnStatus.disconnected;
-  String _location = 'Germany';
+  String _location = 'Automatic';
   String? _error;
   String? _baselinePublicIp;
   bool _tunnelMayBeActive = false;
   bool _busy = false;
-  bool _countersAvailable = true;
+  bool _countersAvailable = false;
   int _downloadBytes = 0;
   int _uploadBytes = 0;
   String? _recordingNotice;
   Timer? _usageTimer;
   bool _polling = false;
-  late final _accountUsage = AccountUsageStore(widget.api);
+  late final _accountUsage = AccountUsageStore(widget.api, storage: _storage);
   late final Future<void> _accountReady;
   Timer? _accountTimer;
   int? _usageSessionId;
@@ -356,6 +458,7 @@ class _HomeViewState extends State<_HomeView> {
       final summary = _accountUsage.summary;
       if (_status == VpnStatus.connected ||
           _accountUsage.pendingBytes > 0 ||
+          _accountUsage.notice != null ||
           (summary != null &&
               !DateTime.now().toUtc().isBefore(summary.periodEnd))) {
         unawaited(_accountUsage.refresh());
@@ -398,34 +501,62 @@ class _HomeViewState extends State<_HomeView> {
   }
 
   Future<void> _restoreTunnel() async {
+    if (!mounted) return;
+    setState(() {
+      _restoring = true;
+      _retryRestore = false;
+    });
+    try {
+      await _readTunnel();
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _status = VpnStatus.error;
+          _retryRestore = true;
+          _error =
+              'Could not verify VPN status. Check the Linux helper and keyring.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _restoring = false);
+    }
+  }
+
+  Future<void> _readTunnel() async {
     final status = await _vpn.refreshRuntimeStatus();
     if (!mounted) return;
     if (status != VpnStatus.connected) {
-      _tunnelMayBeActive = status == VpnStatus.error;
+      _retryRestore = status == VpnStatus.error;
       if (status == VpnStatus.disconnected) {
+        _tunnelMayBeActive = false;
         await _storage.delete(key: _baselineKey);
       }
+      if (!mounted) return;
       setState(() {
         _status = status;
-        _error = _vpn.statusError;
+        _error = _retryRestore
+            ? 'Could not verify VPN status. Check the Linux helper and keyring.'
+            : null;
       });
       return;
     }
 
-    _tunnelMayBeActive = true;
-    final baseline = await _storage.read(key: _baselineKey);
-    if (baseline == null || baseline.isEmpty) {
-      await _disconnectUnverifiedTunnel();
+    // Confirm ownership before reading or removing another window's baseline.
+    final recording = await _vpn.usageRecordingStatus();
+    if (!mounted) return;
+    if (recording['owned'] != true) {
+      setState(() {
+        _retryRestore = true;
+        _status = VpnStatus.error;
+        _error = 'The VPN is controlled by another SecureWave window.';
+      });
       return;
     }
+    _tunnelMayBeActive = true;
     try {
-      final recording = await _vpn.usageRecordingStatus();
-      if (recording['owned'] != true) {
-        _tunnelMayBeActive = false;
-        setState(() {
-          _status = VpnStatus.error;
-          _error = 'The VPN is controlled by another SecureWave window.';
-        });
+      final baseline = await _storage.read(key: _baselineKey);
+      if (baseline == null || baseline.isEmpty) {
+        await _disconnectUnverifiedTunnel();
         return;
       }
       _baselinePublicIp = baseline;
@@ -441,7 +572,7 @@ class _HomeViewState extends State<_HomeView> {
       if (!mounted) return;
       setState(() {
         _status = VpnStatus.connected;
-        _location = 'Germany';
+        _location = parameters.location;
         _error = null;
       });
       _startUsagePolling();
@@ -463,8 +594,14 @@ class _HomeViewState extends State<_HomeView> {
       _tunnelMayBeActive = true;
       error = 'Could not safely restore the normal internet connection.';
     }
-    await _storage.delete(key: _baselineKey);
-    _baselinePublicIp = null;
+    if (!_tunnelMayBeActive) {
+      _baselinePublicIp = null;
+      try {
+        await _storage.delete(key: _baselineKey);
+      } catch (_) {
+        error = 'Unlock your Linux keyring and try again.';
+      }
+    }
     if (mounted) {
       setState(() {
         _status = error == null ? VpnStatus.disconnected : VpnStatus.error;
@@ -474,29 +611,29 @@ class _HomeViewState extends State<_HomeView> {
   }
 
   Future<void> _connect() async {
-    if (_busy) return;
-    await _accountReady;
-    await _accountUsage.refresh();
-    if (!mounted || _busy) return;
-    if (_accountUsage.limitReached) {
-      setState(() => _error =
-          'Your 5 GB monthly allowance is used. It renews next month (UTC).');
-      return;
-    }
+    if (_busy || _restoring) return;
     var tunnelAttempted = false;
     UsageSession? usageSession;
     setState(() {
       _busy = true;
       _status = VpnStatus.connecting;
       _error = null;
-      _downloadBytes = 0;
-      _uploadBytes = 0;
-      _countersAvailable = false;
+      _recordingNotice = null;
     });
     try {
-      if (await _vpn.refreshRuntimeStatus() == VpnStatus.connected) {
+      await _accountReady;
+      await _accountUsage.refresh();
+      if (!mounted) return;
+      if (_accountUsage.limitReached) {
         throw const VpnServiceException(
-            'Another SecureWave window already controls the VPN.');
+            'Your 5 GB monthly allowance is used. It renews next month (UTC).');
+      }
+      final runtime = await _vpn.refreshRuntimeStatus();
+      if (runtime != VpnStatus.disconnected ||
+          !await _vpn.refreshAvailability()) {
+        throw VpnServiceException(runtime == VpnStatus.connected
+            ? 'The VPN is controlled by another SecureWave window.'
+            : 'The Linux WireGuard helper is unavailable.');
       }
       final baseline = await _vpn.getPublicIp();
       _baselinePublicIp = baseline;
@@ -505,13 +642,10 @@ class _HomeViewState extends State<_HomeView> {
       final parameters = await widget.api.fetchWireGuardConfig(
         publicKey: keyPair.publicKey,
       );
-      if (!await _vpn.refreshAvailability()) {
-        throw VpnServiceException(
-          _vpn.statusError ?? 'The Linux WireGuard helper is unavailable.',
-        );
-      }
       usageSession = await widget.api.startUsage(parameters);
       _usageSessionId = usageSession.id;
+      _downloadBytes = _uploadBytes = 0;
+      _countersAvailable = false;
       await _accountUsage.observe(usageSession.id, 0, 0);
       await _accountUsage.refresh();
       tunnelAttempted = true;
@@ -534,7 +668,7 @@ class _HomeViewState extends State<_HomeView> {
       _startUsagePolling();
     } on ApiException catch (error) {
       final cleanupError = await _cleanupFailedConnection(tunnelAttempted);
-      if (error.unauthorized) {
+      if (error.unauthorized && cleanupError == null) {
         await widget.onSessionExpired();
         return;
       }
@@ -599,8 +733,14 @@ class _HomeViewState extends State<_HomeView> {
             'Could not safely restore the normal internet connection.';
       }
     }
-    if (_baselinePublicIp != null) await _storage.delete(key: _baselineKey);
-    _baselinePublicIp = null;
+    if (_baselinePublicIp != null && !_tunnelMayBeActive) {
+      try {
+        await _storage.delete(key: _baselineKey);
+        _baselinePublicIp = null;
+      } catch (_) {
+        cleanupError ??= 'Unlock your Linux keyring and try again.';
+      }
+    }
     return cleanupError;
   }
 
@@ -635,13 +775,18 @@ class _HomeViewState extends State<_HomeView> {
             finalized: true);
       }
       await _vpn.verifyDisconnected(expectedPublicIp: _baselinePublicIp);
-      await _storage.delete(key: _baselineKey);
       _baselinePublicIp = null;
       _tunnelMayBeActive = false;
+      String? cleanupNotice;
+      try {
+        await _storage.delete(key: _baselineKey);
+      } catch (_) {
+        cleanupNotice = 'Unlock your Linux keyring and try again.';
+      }
       if (mounted) {
         setState(() {
           _status = VpnStatus.disconnected;
-          _countersAvailable = true;
+          _error = cleanupNotice;
           _recordingNotice = 'Last session saved on this device.';
         });
       }
@@ -682,6 +827,10 @@ class _HomeViewState extends State<_HomeView> {
 
   void _startUsagePolling() {
     _usageTimer?.cancel();
+    _rate.reset();
+    _clock
+      ..reset()
+      ..start();
     _recordingNotice = null;
     unawaited(_pollUsage());
     _usageTimer = Timer.periodic(
@@ -697,15 +846,17 @@ class _HomeViewState extends State<_HomeView> {
       final runtime = await _vpn.refreshRuntimeStatus();
       if (!mounted || _status != VpnStatus.connected) return;
       if (runtime != VpnStatus.connected) {
-        final recording = await _vpn.usageRecordingStatus();
-        if (!mounted || _status != VpnStatus.connected) return;
+        // Publish loss of protection even when the recorder also failed.
         _usageTimer?.cancel();
         setState(() {
           _status = runtime;
           _tunnelMayBeActive = runtime == VpnStatus.error;
-          _recordingNotice = recording['gap'] == true
-              ? 'The tunnel stopped; usage contains a measurement gap.'
-              : 'The tunnel stopped; final measured usage is being saved.';
+          _error = runtime == VpnStatus.error
+              ? 'Could not verify VPN status. Check the Linux helper and keyring.'
+              : null;
+          _recordingNotice = runtime == VpnStatus.error
+              ? 'Protection is unconfirmed. Check the connection before continuing.'
+              : 'The tunnel stopped. Checking the last recorded transfer.';
         });
         await _accountUsage.refresh();
         return;
@@ -713,8 +864,11 @@ class _HomeViewState extends State<_HomeView> {
       final stats = await _vpn.getTrafficStats();
       if (!mounted || _status != VpnStatus.connected) return;
       if (!stats.available) {
-        setState(() => _countersAvailable = false);
-        _recordingNotice = null;
+        setState(() {
+          _countersAvailable = false;
+          _rate.reset();
+          _recordingNotice = null;
+        });
         return;
       }
       final recording = await _vpn.usageRecordingStatus();
@@ -726,6 +880,7 @@ class _HomeViewState extends State<_HomeView> {
         _countersAvailable = true;
         _downloadBytes = (recording['bytes_received'] as num?)?.toInt() ?? 0;
         _uploadBytes = (recording['bytes_sent'] as num?)?.toInt() ?? 0;
+        _rate.sample(_clock.elapsed, _downloadBytes, _uploadBytes);
         _recordingNotice = recording['gap'] == true
             ? 'Usage recording contains a measurement gap.'
             : (recording['pending'] as num? ?? 0) > 0
@@ -740,6 +895,7 @@ class _HomeViewState extends State<_HomeView> {
       if (mounted && _status == VpnStatus.connected) {
         setState(() {
           _countersAvailable = false;
+          _rate.reset();
           _recordingNotice = 'Usage recording status is unavailable.';
         });
       }
@@ -749,16 +905,20 @@ class _HomeViewState extends State<_HomeView> {
   }
 
   Future<void> _handleLogout() async {
+    if (_busy || _restoring) return;
     if (_tunnelMayBeActive) {
       final disconnected = await _disconnect();
       if (!disconnected) return;
     }
+    if (!mounted) return;
+    setState(() => _busy = true);
     await widget.onLogout();
   }
 
   Future<void> _toggleConnection() async {
-    final canDisconnect = _status == VpnStatus.connected ||
-        (_status == VpnStatus.error && _vpn.status == VpnStatus.error);
+    if (_busy || _restoring) return;
+    if (_retryRestore) return _restoreTunnel();
+    final canDisconnect = _tunnelMayBeActive;
     if (canDisconnect) {
       await _disconnect();
     } else if (_status == VpnStatus.disconnected ||
@@ -770,9 +930,9 @@ class _HomeViewState extends State<_HomeView> {
   @override
   Widget build(BuildContext context) {
     final connected = _status == VpnStatus.connected;
-    final canDisconnect = connected ||
-        (_status == VpnStatus.error && _vpn.status == VpnStatus.error);
-    final transitioning = _busy ||
+    final canDisconnect = _tunnelMayBeActive && !_retryRestore;
+    final transitioning = _restoring ||
+        _busy ||
         _status == VpnStatus.connecting ||
         _status == VpnStatus.disconnecting;
     final unavailable =
@@ -788,12 +948,27 @@ class _HomeViewState extends State<_HomeView> {
           VpnStatus.disconnecting => 'Disconnecting',
           VpnStatus.error => 'Connection error',
         },
+        onChecks: transitioning
+            ? null
+            : () => showDialog<void>(
+                context: context,
+                builder: (_) => ConnectionChecks(
+                    api: widget.api.checkReadiness,
+                    helper: _vpn.checkInstallation)),
+        refreshingDisabled: transitioning,
         onBack: () => setState(() => _showSettings = false),
         onRefresh: () => unawaited(_accountUsage.refresh()),
       );
     }
     return ConnectionView(
       status: _status,
+      checking: _restoring,
+      downRate: connected && _rate.down != null
+          ? '${formatDataBytes(_rate.down!)}/s'
+          : null,
+      upRate: connected && _rate.up != null
+          ? '${formatDataBytes(_rate.up!)}/s'
+          : null,
       canDisconnect: canDisconnect,
       transitioning: transitioning,
       serverLabel: _location,
@@ -808,6 +983,7 @@ class _HomeViewState extends State<_HomeView> {
       sessionLabel: connected ? 'Session transfer' : 'Last session transfer',
       monthlyUsage: MonthlyUsageView(
           compact: true,
+          disabled: transitioning,
           store: _accountUsage,
           onRefresh: () => unawaited(_accountUsage.refresh())),
     );

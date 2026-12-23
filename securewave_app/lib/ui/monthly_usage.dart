@@ -8,10 +8,11 @@ class MonthlyUsageView extends StatelessWidget {
       {super.key,
       required this.store,
       required this.onRefresh,
+      this.disabled = false,
       this.compact = false});
   final AccountUsageStore store;
   final VoidCallback onRefresh;
-  final bool compact;
+  final bool compact, disabled;
 
   @override
   Widget build(BuildContext context) {
@@ -45,12 +46,33 @@ class MonthlyUsageView extends StatelessWidget {
                       constraints:
                           const BoxConstraints(minWidth: 44, minHeight: 44),
                       padding: const EdgeInsets.all(8),
-                      onPressed: store.loading ? null : onRefresh,
-                      icon: const Icon(Icons.refresh, size: 20)))),
+                      onPressed: disabled || store.refreshing || store.loading
+                          ? null
+                          : onRefresh,
+                      icon: Icon(
+                          store.refreshing
+                              ? Icons.hourglass_empty
+                              : Icons.refresh,
+                          size: 20)))),
         ]),
         SizedBox(height: compact ? 4 : 8),
-        Text(label,
-            key: const ValueKey('monthly-usage-value'), style: AppTheme.body),
+        Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              Text(label,
+                  key: const ValueKey('monthly-usage-value'),
+                  style: AppTheme.body),
+              if (remaining != null)
+                ExcludeSemantics(
+                    child: Text(
+                        '${formatDataBytes((quota! - used!).clamp(0, quota))} left',
+                        style: AppTheme.body.copyWith(
+                            color: store.limitReached
+                                ? AppTheme.warning
+                                : AppTheme.accentPrimary))),
+            ]),
         if (percent != null && remaining != null) ...[
           SizedBox(height: compact ? 8 : 12),
           Tooltip(

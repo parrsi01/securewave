@@ -203,7 +203,11 @@ class VpnService {
       final response = await request.close().timeout(
             const Duration(seconds: 10),
           );
-      final address = (await response.transform(utf8.decoder).join()).trim();
+      final address = (await response
+              .transform(utf8.decoder)
+              .join()
+              .timeout(const Duration(seconds: 10)))
+          .trim();
       if (response.statusCode != HttpStatus.ok ||
           InternetAddress.tryParse(address) == null) {
         throw const VpnServiceException(
@@ -293,6 +297,16 @@ class VpnService {
         'Normal internet access was not restored after disconnect.',
       );
     }
+  }
+
+  /// Queries the installed service without touching any tunnel or profile.
+  Future<bool> checkInstallation() async {
+    final result = await _channel.invokeMapMethod<Object?, Object?>(
+      'getRuntimeInstallState',
+    );
+    return result?['installed'] == true &&
+        result?['wireguard_helper_probe'] == true &&
+        result?['payload_available'] == true;
   }
 
   Future<bool> refreshAvailability() async {
@@ -406,7 +420,8 @@ class VpnService {
           ? VpnStatus.error
           : switch (values?['status']?.toString()) {
               'connected' => VpnStatus.connected,
-              _ => VpnStatus.disconnected,
+              'disconnected' => VpnStatus.disconnected,
+              _ => VpnStatus.error,
             };
       return _status;
     } on PlatformException catch (error) {
