@@ -45,6 +45,51 @@ alone cannot install the system services. Alpine/musl, 32-bit ARM, RISC-V,
 non-systemd systems, immutable desktops and headless devices have no supported
 installer in this release path.
 
+## Installer evidence for the December 23 candidates
+
+The [app commit](https://github.com/parrsi01/securewave/commit/23094b44e6911e156e7317dc2a3069445dbda406)
+passed [all five review jobs](https://github.com/parrsi01/securewave/actions/runs/51436405765),
+including desktop tests. Local analysis was clean, 162 Flutter tests passed
+and the isolated native helper and wrapper tests passed.
+
+Both [native packaging jobs](https://github.com/parrsi01/securewave/actions/runs/51436405665)
+passed. All four downloaded packages matched their SHA-256 sidecars. The
+[window checks](https://github.com/parrsi01/securewave/actions/runs/51438665950)
+ran those exact extracted Debian apps as regular users on native Ubuntu runners.
+Both produced the same readable 1280 × 720 registration screenshot.
+The workflow accepts a successful Linux candidates push run ID on master.
+The matching screenshot SHA-256 was
+`68ecac8798700e2bb0ebde3bd6e6f36a466cd68c8641fba41c11ba5dd5cd552a`.
+
+| Candidate | SHA-256 of downloaded artifact |
+| --- | --- |
+| `securewave-vpn_1.0.0_arm64.deb` | `00beb5b3a45920324941f3aaf8ab015099fff4573caa8f8505f936afa4a3800e` |
+| `securewave-vpn_1.0.0_amd64.deb` | `169ae05510162ba1b7518755d8680be4c10c85111013290d2e6a1f167c496f0b` |
+| `securewave-vpn-1.0.0-1.x86_64.rpm` | `94da51922ed7eadbd29b31e80c1ee2a1f26498ec83345b560d225d00e0822788` |
+| `securewave-vpn-1.0.0-1.aarch64.rpm` | `f1e25310888bc90fe6a0fe02d790476cd408514d64b32f6a0c75cd395837ce9b` |
+
+| Environment | Evidence | Remaining work |
+| --- | --- | --- |
+| Ubuntu 24.04.5 x64, isolated QEMU guest | Fresh install, both services, authorized helper probe, changed boot ID, repeat service and probe checks, rendered account form with Softpipe, removal | Investigate a rendering crash with the default emulated software driver. Exercise hardware graphics and authenticated traffic. |
+| Ubuntu 24.04.5 ARM64, isolated QEMU guest | Fresh install, changed boot ID, both services active, authorized helper probe and identical registration screens before and after reboot | Verify the same package with authenticated traffic and test removal. |
+| Fedora 44 ARM64 container | RPM digest, DNF dependency resolution and shared libraries checked with installation scripts disabled | Install on a full systemd desktop with SELinux enabled. Check authorization, traffic, reboot and removal. |
+| RPM x86_64 | Native package, payload comparison and ELF checks | Full distribution and desktop acceptance |
+
+For a black window in a VM, try the following one-launch graphics workaround.
+It produced a readable screen in the emulated x64 guest. The native x64 check
+passed without the Softpipe override.
+
+```sh
+LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=softpipe securewave-vpn
+```
+
+On the development VM, the updated native debug window accepted a sign-in
+against an isolated local API, displayed the Free account and 5 GB quota and
+passed both in-app readiness checks. The VPN remained disconnected. This does not establish production WireGuard
+acceptance. No new public release was made. Resolve outstanding backend
+dependency alerts and review the product's free-use terms before broad public
+rollout. The [repository license](../../LICENSE) currently reserves all rights.
+
 ## Building from a clean checkout
 
 Install Flutter 3.41.4, clang, CMake, Ninja, pkg-config, GTK 3 and libsecret

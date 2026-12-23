@@ -75,6 +75,10 @@ The synthetic model is experimental; it never changes a connection decision.
 
 ## Evidence and release status
 
+See the [Linux readiness report](docs/development/linux-readiness.md) for
+the December 23 ARM64 and x64 DEB and RPM candidates, installation and
+reboot checks, VM graphics workaround and remaining release tests.
+
 **1.0.0 is the consolidated source version.** Earlier `4.0.0+…` names remain
 in historical records and original package provenance. The project uses one
 active branch, `master`; archive tags preserve checkpoints.
