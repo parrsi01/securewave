@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 
 import '../services/vpn_service.dart' show VpnStatus;
 import 'auth_form.dart';
+import 'brand.dart';
 import 'theme.dart';
 import 'transfer_summary.dart';
 
@@ -18,6 +19,11 @@ String safeVpnMessage(String message, {required bool canDisconnect}) {
     'SecureWave rejected the VPN request. Check for an app update.',
     'Too many attempts. Wait a moment and try again.',
     'No VPN server is available. Try again later.',
+    'This test service has no WireGuard server. Open the installed SecureWave app and sign in to the live service.',
+    'Could not check WireGuard availability.',
+    'SecureWave could not set up WireGuard on the server. Try again later.',
+    'Check your plan and device limit before connecting.',
+    'This device could not be registered. Check your account or contact support.',
   };
   if (safe.contains(message)) return message;
   const known = {
@@ -79,12 +85,15 @@ class ConnectionView extends StatelessWidget {
     this.recordingNotice,
     this.monthlyUsage,
     this.onSettings,
+    this.onChecks,
+    this.testing = false,
     this.checking = false,
+    this.noHistory = false,
     this.downRate,
     this.upRate,
     this.sessionLabel = 'Session transfer',
   });
-  final bool checking;
+  final bool checking, noHistory;
   final String? downRate, upRate;
   final VpnStatus status;
   final bool canDisconnect;
@@ -98,7 +107,8 @@ class ConnectionView extends StatelessWidget {
   final String? error;
   final String? recordingNotice;
   final Widget? monthlyUsage;
-  final VoidCallback? onSettings;
+  final VoidCallback? onSettings, onChecks;
+  final bool testing;
   final String sessionLabel;
 
   String get action => checking
@@ -130,13 +140,6 @@ class ConnectionView extends StatelessWidget {
         _ => AppTheme.textPrimary,
       };
 
-  IconData get statusIcon => switch (status) {
-        VpnStatus.connected => Icons.check_circle_outline,
-        VpnStatus.error => Icons.error_outline,
-        VpnStatus.disconnected => Icons.circle_outlined,
-        _ => Icons.hourglass_empty,
-      };
-
   String get productLabel {
     final label = serverLabel.trim();
     return label.isEmpty || RegExp(r'[\x00-\x1f\x7f]').hasMatch(label)
@@ -146,225 +149,192 @@ class ConnectionView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: SafeArea(
-          child: LayoutBuilder(builder: (context, viewport) {
-            final padding = AppTheme.outerPadding(viewport.maxWidth);
-            final compact = viewport.maxWidth < 640;
-            final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-            final logout = TextButton(
-              key: const ValueKey('logout'),
-              onPressed: transitioning ? null : onLogout,
-              child: const Text('Log out'),
-            );
-            final settings = MergeSemantics(
-              child: Semantics(
-                label: 'Settings',
-                button: true,
-                child: IconButton(
-                  tooltip: 'Settings',
-                  onPressed: onSettings,
-                  icon: const Icon(Icons.settings_outlined),
-                ),
-              ),
-            );
-            final header = ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 56, maxWidth: 960),
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: padding),
-                child: viewport.maxWidth < 400 && scale >= 1.5
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                            const BrandWordmark(),
-                            Align(
-                                alignment: Alignment.centerRight,
-                                child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (onSettings != null) settings,
-                                      logout,
-                                    ]))
-                          ])
-                    : Row(children: [
-                        const Expanded(child: BrandWordmark()),
-                        if (onSettings != null) settings,
-                        logout,
+        body: SafeArea(child: LayoutBuilder(builder: (context, viewport) {
+          final width = viewport.maxWidth;
+          final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+          final wide = width >= 640 && scale < (width < 800 ? 1.2 : 1.5);
+          final tight = width < 760 || viewport.maxHeight < 620;
+          final padding = AppTheme.outerPadding(width);
+          final header = Padding(
+            padding: EdgeInsets.symmetric(
+                horizontal: padding, vertical: tight ? 4 : 8),
+            child: Row(children: [
+              const Expanded(child: BrandWordmark()),
+              if (onSettings != null)
+                if (wide)
+                  TextButton.icon(
+                      onPressed: onSettings,
+                      icon: const Icon(Icons.settings_outlined, size: 19),
+                      label: const Text('Settings'))
+                else
+                  IconButton(
+                      tooltip: 'Settings',
+                      onPressed: onSettings,
+                      icon: const Icon(Icons.settings_outlined)),
+              if (wide) const SizedBox(width: 12),
+              TextButton(
+                key: const ValueKey('logout'),
+                onPressed: transitioning ? null : onLogout,
+                child: width < 480 || scale >= 1.5
+                    ? const Tooltip(
+                        message: 'Log out', child: Icon(Icons.logout, size: 20))
+                    : const Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.logout, size: 19),
+                        SizedBox(width: 8),
+                        Text('Log out')
                       ]),
               ),
-            );
-            return Column(children: [
-              Center(child: header),
-              const Divider(),
-              Expanded(
-                child: LayoutBuilder(builder: (context, body) {
-                  if (monthlyUsage != null) {
-                    final wide = viewport.maxWidth >= 640 && scale < 1.5;
-                    final control = Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _heading(context, true),
-                        const SizedBox(height: 16),
-                        _ConnectionControl(
-                          status: status,
-                          action: action,
-                          compact: true,
-                          disabled: transitioning,
-                          onPressed: onToggle,
-                          baseDiameter: wide ? 180 : 140,
-                        ),
-                        if (error != null) ...[
-                          const SizedBox(height: 12),
-                          UiFeedback(safeVpnMessage(error!,
-                              canDisconnect: canDisconnect)),
-                        ],
-                      ],
-                    );
-                    final information = _ConnectionInformation(
-                      productLabel: productLabel,
-                      compact: true,
-                      download: download,
-                      upload: upload,
-                      countersAvailable: countersAvailable,
-                      recordingNotice: recordingNotice,
-                      monthlyUsage: monthlyUsage,
-                      sessionLabel: sessionLabel,
-                      dense: true,
-                      downRate: downRate,
-                      upRate: upRate,
-                    );
-                    return SingleChildScrollView(
-                      padding: EdgeInsets.symmetric(
-                          horizontal: padding, vertical: 12),
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                            minHeight: (body.maxHeight - 24)
-                                .clamp(0, double.infinity)),
-                        child: Center(
-                            child: ConstrainedBox(
-                          constraints:
-                              BoxConstraints(maxWidth: wide ? 960 : 560),
-                          child: wide
-                              ? Row(
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: [
-                                      SizedBox(
-                                          width: viewport.maxWidth < 800
-                                              ? 200
-                                              : 280,
-                                          child: control),
-                                      const SizedBox(width: 32),
-                                      Expanded(child: information),
-                                    ])
-                              : Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                      control,
-                                      const SizedBox(height: 16),
-                                      information,
-                                    ]),
-                        )),
-                      ),
-                    );
-                  }
-                  return SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(padding, 16, padding, 16),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                          minHeight:
-                              (body.maxHeight - 32).clamp(0, double.infinity)),
-                      child: Align(
-                        alignment: viewport.maxHeight < 640
-                            ? Alignment.topCenter
-                            : Alignment.center,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 560),
-                          child: SizedBox(
-                            width: double.infinity,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
+            ]),
+          );
+          final control = Column(mainAxisSize: MainAxisSize.min, children: [
+            Padding(
+                padding: EdgeInsets.symmetric(horizontal: padding),
+                child: Semantics(
+                  key: const ValueKey('vpn-state'),
+                  liveRegion: true,
+                  label: status == VpnStatus.error
+                      ? 'VPN connection error.'
+                      : 'VPN ${headline.toLowerCase()}.',
+                  excludeSemantics: true,
+                  child: AnimatedSwitcher(
+                    duration: AppTheme.reduceMotion(context)
+                        ? Duration.zero
+                        : AppTheme.stateDuration,
+                    child: Text(headline,
+                        key: ValueKey(headline),
+                        textAlign: TextAlign.center,
+                        style: AppTheme.type(
+                            wide
+                                ? (width < 800 ? 26 : 32)
+                                : (width < 380 && scale > 1.5 ? 19 : 24),
+                            600,
+                            1.2,
+                            spacing: -.7,
+                            color: status == VpnStatus.disconnected
+                                ? AppTheme.textPrimary
+                                : stateColor)),
+                  ),
+                )),
+            SizedBox(height: wide ? 28 : 12),
+            Stack(
+                alignment: Alignment.center,
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned(
+                      left: 0,
+                      right: 0,
+                      height: wide ? 228 : 165,
+                      child:
+                          WaveArtwork(active: status == VpnStatus.connected)),
+                  SizedBox(
+                      width: double.infinity,
+                      child: Padding(
+                          padding: EdgeInsets.symmetric(horizontal: padding),
+                          child: _ConnectionControl(
+                            status: status,
+                            action: action,
+                            compact: width < 640,
+                            disabled: transitioning,
+                            onPressed: onToggle,
+                            baseDiameter: monthlyUsage == null
+                                ? null
+                                : wide
+                                    ? (width >= 1100 ? 208 : 180)
+                                    : 148,
+                          ))),
+                ]),
+            if (error != null) ...[
+              const SizedBox(height: 16),
+              Padding(
+                  padding: EdgeInsets.symmetric(horizontal: padding),
+                  child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: UiFeedback(safeVpnMessage(error!,
+                          canDisconnect: canDisconnect)))),
+            ],
+            if (onChecks != null) ...[
+              SizedBox(height: wide ? 20 : 4),
+              TextButton.icon(
+                  onPressed: transitioning ? null : onChecks,
+                  icon: const Icon(Icons.troubleshoot_outlined, size: 20),
+                  label: const Text('Connection checks',
+                      textAlign: TextAlign.center)),
+            ]
+          ]);
+          final details = _ConnectionInformation(
+            productLabel: productLabel,
+            compact: tight,
+            download: download,
+            upload: upload,
+            countersAvailable: countersAvailable,
+            recordingNotice: recordingNotice,
+            monthlyUsage: monthlyUsage,
+            sessionLabel: sessionLabel,
+            noHistory: noHistory,
+            downRate: downRate,
+            upRate: upRate,
+          );
+          final pane = ColoredBox(
+            color: AppTheme.backgroundSecondary,
+            child: Padding(
+                padding: EdgeInsets.symmetric(vertical: wide ? 32 : 16),
+                child: control),
+          );
+          final info = Center(
+              child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 600),
+            child: Padding(
+                padding: EdgeInsets.symmetric(
+                    horizontal: wide
+                        ? width >= 1100
+                            ? 48
+                            : width < 800
+                                ? 20
+                                : 28
+                        : padding,
+                    vertical: wide ? 24 : 12),
+                child: details),
+          ));
+          return Column(children: [
+            header,
+            const Divider(),
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                  if (testing) const TestNotice(),
+                  Expanded(
+                      child: wide
+                          ? Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                _heading(context, compact),
-                                const SizedBox(height: 24),
-                                _ConnectionControl(
-                                  status: status,
-                                  action: action,
-                                  compact: compact,
-                                  disabled: transitioning,
-                                  onPressed: onToggle,
-                                ),
-                                if (error != null) ...[
-                                  const SizedBox(height: 16),
-                                  ConstrainedBox(
-                                    constraints:
-                                        const BoxConstraints(maxWidth: 420),
-                                    child: UiFeedback(safeVpnMessage(error!,
-                                        canDisconnect: canDisconnect)),
-                                  ),
-                                  const SizedBox(height: 16),
-                                ] else
-                                  const SizedBox(height: 32),
-                                _ConnectionInformation(
-                                  productLabel: productLabel,
-                                  compact: compact,
-                                  download: download,
-                                  upload: upload,
-                                  countersAvailable: countersAvailable,
-                                  recordingNotice: recordingNotice,
-                                  monthlyUsage: monthlyUsage,
-                                  sessionLabel: sessionLabel,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                }),
-              ),
-            ]);
-          }),
-        ),
+                                  Expanded(
+                                      flex: 46,
+                                      child: ColoredBox(
+                                          color: AppTheme.backgroundSecondary,
+                                          child: _scrollable(pane))),
+                                  const VerticalDivider(width: 1),
+                                  Expanded(flex: 54, child: _scrollable(info)),
+                                ])
+                          : SingleChildScrollView(
+                              child: Column(children: [
+                              pane,
+                              const Divider(),
+                              info,
+                            ]))),
+                ])),
+          ]);
+        })),
       );
-  Widget _heading(BuildContext context, bool compact) => Semantics(
-        key: const ValueKey('vpn-state'),
-        liveRegion: true,
-        label: status == VpnStatus.error
-            ? 'VPN connection error.'
-            : 'VPN ${headline.toLowerCase()}.',
-        excludeSemantics: true,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(statusIcon, size: 20, color: stateColor),
-            const SizedBox(width: 12),
-            Flexible(
-              child: AnimatedSwitcher(
-                duration: AppTheme.reduceMotion(context)
-                    ? Duration.zero
-                    : AppTheme.stateDuration,
-                child: Text(headline,
-                    key: ValueKey(headline),
-                    textAlign: TextAlign.center,
-                    style: AppTheme.type(
-                        monthlyUsage != null
-                            ? (MediaQuery.sizeOf(context).width < 800 ? 22 : 27)
-                            : compact
-                                ? 32
-                                : 40,
-                        600,
-                        1.2,
-                        color: stateColor,
-                        spacing: -.6)),
-              ),
-            ),
-          ],
-        ),
-      );
+
+  Widget _scrollable(Widget content) => LayoutBuilder(
+      builder: (context, box) => SingleChildScrollView(
+              child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: box.maxHeight),
+            child: Center(child: content),
+          )));
 }
 
-/// The existing location, protocol and recorded totals share one surface.
-/// This widget receives values only and never queries runtime state.
 class _ConnectionInformation extends StatelessWidget {
   const _ConnectionInformation({
     required this.productLabel,
@@ -375,96 +345,83 @@ class _ConnectionInformation extends StatelessWidget {
     this.recordingNotice,
     this.monthlyUsage,
     required this.sessionLabel,
-    this.dense = false,
+    required this.noHistory,
     this.downRate,
     this.upRate,
   });
 
-  final String productLabel;
-  final bool compact;
-  final String download;
-  final String upload;
-  final bool countersAvailable;
-  final String? recordingNotice;
+  final String productLabel, download, upload, sessionLabel;
+  final bool compact, countersAvailable, noHistory;
+  final String? recordingNotice, downRate, upRate;
   final Widget? monthlyUsage;
-  final String sessionLabel;
-  final bool dense;
-  final String? downRate, upRate;
 
   @override
-  Widget build(BuildContext context) => Container(
-        key: const ValueKey('connection-information'),
-        width: double.infinity,
-        padding: EdgeInsets.all(compact ? 16 : 24),
-        decoration: BoxDecoration(
-          color: AppTheme.surfacePrimary,
-          border: Border.all(color: AppTheme.borderSubtle),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            LayoutBuilder(builder: (context, constraints) {
-              final stacked = constraints.maxWidth < (dense ? 280 : 360) ||
-                  MediaQuery.textScalerOf(context).scale(16) / 16 >= 1.5;
-              final location = Semantics(
-                label: 'Server label: $productLabel. SecureWave Network.',
-                excludeSemantics: true,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(productLabel, style: AppTheme.sectionTitle),
-                    if (productLabel != 'SecureWave Network') ...[
-                      const SizedBox(height: 4),
-                      Text('SecureWave Network', style: AppTheme.caption),
-                    ],
-                  ],
-                ),
-              );
-              final protocol = Semantics(
-                label: 'Protocol: WireGuard',
-                excludeSemantics: true,
-                child: Text('WireGuard', style: AppTheme.smallBody),
-              );
-              return stacked
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [location, const SizedBox(height: 8), protocol],
-                    )
-                  : Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: location),
-                        const SizedBox(width: 24),
-                        protocol,
-                      ],
-                    );
-            }),
-            SizedBox(height: dense ? 12 : 24),
-            const Divider(),
-            SizedBox(height: dense ? 8 : 16),
-            TransferSummary(
+  Widget build(BuildContext context) {
+    final gap = compact ? 12.0 : 26.0;
+    return Column(
+      key: const ValueKey('connection-information'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(children: [
+          const Icon(Icons.language, size: 24, color: AppTheme.accentPrimary),
+          const SizedBox(width: 12),
+          Expanded(
+              child: Semantics(
+            label: 'Server label: $productLabel. SecureWave Network.',
+            excludeSemantics: true,
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(productLabel,
+                  style:
+                      AppTheme.type(compact ? 19 : 24, 600, 1.3, spacing: -.4)),
+              if (productLabel != 'SecureWave Network')
+                Text('SecureWave Network', style: AppTheme.smallBody),
+            ]),
+          )),
+        ]),
+        SizedBox(height: compact ? 8 : 18),
+        Semantics(
+            label: 'Protocol: WireGuard',
+            excludeSemantics: true,
+            child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 12,
+                runSpacing: 4,
+                children: [
+                  Text('Protocol', style: AppTheme.smallBody),
+                  Text('WireGuard', style: AppTheme.fieldLabel)
+                ])),
+        SizedBox(height: gap),
+        const Divider(),
+        SizedBox(height: gap),
+        if (noHistory) ...[
+          Text('Session transfer', style: AppTheme.sectionTitle),
+          const SizedBox(height: 8),
+          Text('Download and upload totals will appear here after you connect.',
+              style: AppTheme.smallBody),
+        ] else
+          TransferSummary(
               download: download,
               upload: upload,
               available: countersAvailable,
               label: sessionLabel,
-              compact: dense,
+              compact: compact,
               downRate: downRate,
-              upRate: upRate,
-            ),
-            if (recordingNotice != null) ...[
-              const SizedBox(height: 12),
-              Text(recordingNotice!, style: AppTheme.caption),
-            ],
-            if (monthlyUsage != null) ...[
-              SizedBox(height: dense ? 12 : 24),
-              const Divider(),
-              SizedBox(height: dense ? 8 : 16),
-              monthlyUsage!,
-            ],
-          ],
-        ),
-      );
+              upRate: upRate),
+        if (recordingNotice != null) ...[
+          const SizedBox(height: 8),
+          Text(recordingNotice!, style: AppTheme.caption),
+        ],
+        if (monthlyUsage != null) ...[
+          SizedBox(height: gap),
+          const Divider(),
+          SizedBox(height: gap / 2),
+          monthlyUsage!,
+        ],
+      ],
+    );
+  }
 }
 
 /// Animation/focus state only. No service operations or completion timers.
@@ -565,6 +522,11 @@ class _ConnectionControlState extends State<_ConnectionControl>
       if (states.contains(WidgetState.hovered)) return AppTheme.surfaceElevated;
       return AppTheme.surfacePrimary;
     }
+    if (widget.status == VpnStatus.disconnected) {
+      if (states.contains(WidgetState.pressed)) return AppTheme.accentPressed;
+      if (states.contains(WidgetState.hovered)) return AppTheme.accentHover;
+      return AppTheme.accentPrimary;
+    }
     var alpha = switch (widget.status) {
       VpnStatus.disconnected => 0.0,
       VpnStatus.disconnecting => .04,
@@ -591,14 +553,20 @@ class _ConnectionControlState extends State<_ConnectionControl>
               : widget.baseDiameter! + (desktop - 180);
           final diameter =
               math.min(desired, constraints.maxWidth - 12).toDouble();
-          final style = AppTheme.button;
+          final ink = widget.disabled && !_transition
+              ? AppTheme.disabledForeground
+              : widget.status == VpnStatus.disconnected
+                  ? AppTheme.onAccent
+                  : _hue;
+          final style = AppTheme.button.copyWith(color: ink);
           // Match native button content constraints without shrinking text.
           final painter = TextPainter(
               text: TextSpan(text: 'Disconnecting', style: style),
               textDirection: Directionality.of(context),
               textScaler: scaler)
             ..layout();
-          final contentHeight = 32 + 12 + painter.height;
+          final contentHeight =
+              (diameter >= 180 ? 48 : 36) + 12 + painter.height;
           final fits =
               painter.width <= diameter - 40 && contentHeight <= diameter - 40;
           painter.dispose();
@@ -635,7 +603,7 @@ class _ConnectionControlState extends State<_ConnectionControl>
                     label: widget.action,
                     excludeSemantics: true,
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(icon, size: 32, color: _hue),
+                      Icon(icon, size: diameter >= 180 ? 48 : 36, color: ink),
                       if (fits) ...[
                         const SizedBox(height: 12),
                         Text(widget.action,
@@ -665,9 +633,12 @@ class _ConnectionControlState extends State<_ConnectionControl>
               padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
+                color: AppTheme.backgroundSecondary,
                 border: Border.all(
                     width: 2,
-                    color: _focused ? AppTheme.focusRing : Colors.transparent),
+                    color: _focused
+                        ? AppTheme.textPrimary
+                        : _hue.withValues(alpha: .32)),
               ),
               child: circle,
             ),

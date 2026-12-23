@@ -31,7 +31,7 @@ class SecureWaveApp extends StatefulWidget {
 }
 
 class _SecureWaveAppState extends State<SecureWaveApp> {
-  static const _tokenKey = 'access_token';
+  String get _tokenKey => _api.storageKey('access_token');
   FlutterSecureStorage get _storage => widget.storage;
 
   late final ApiService _api = widget.api ?? ApiService();
@@ -272,6 +272,7 @@ class _AuthViewState extends State<_AuthView> {
   @override
   Widget build(BuildContext context) {
     return AuthForm(
+      testing: !_api.isProduction,
       formKey: _formKey,
       registering: _registering,
       busy: _busy,
@@ -422,7 +423,7 @@ class _HomeView extends StatefulWidget {
 
 class _HomeViewState extends State<_HomeView> {
   FlutterSecureStorage get _storage => widget.storage;
-  static const _baselineKey = 'vpn_baseline_public_ip';
+  String get _baselineKey => widget.api.storageKey('vpn_baseline_public_ip');
   static const _wireGuardPrivateKeyPrefix = 'wireguard_private_key_user_';
 
   VpnService get _vpn => widget.vpn;
@@ -544,7 +545,11 @@ class _HomeViewState extends State<_HomeView> {
     // Confirm ownership before reading or removing another window's baseline.
     final recording = await _vpn.usageRecordingStatus();
     if (!mounted) return;
-    if (recording['owned'] != true) {
+    // A test build cannot take over a live desktop tunnel.
+    if (recording['owned'] != true ||
+        (!widget.api.isProduction &&
+            await _storage.read(key: _baselineKey) == null)) {
+      if (!mounted) return;
       setState(() {
         _retryRestore = true;
         _status = VpnStatus.error;
@@ -635,6 +640,13 @@ class _HomeViewState extends State<_HomeView> {
             ? 'The VPN is controlled by another SecureWave window.'
             : 'The Linux WireGuard helper is unavailable.');
       }
+      // Avoid touching public IP services and creating keys when running a
+      // local demo without a provisioned WireGuard server. On the live
+      // service /vpn/config remains authoritative, even on older backends.
+      if (!widget.api.isProduction && !await widget.api.hasWireGuardServer()) {
+        throw const ApiException(
+            'This test service has no WireGuard server. Open the installed SecureWave app and sign in to the live service.');
+      }
       final baseline = await _vpn.getPublicIp();
       _baselinePublicIp = baseline;
       await _storage.write(key: _baselineKey, value: baseline);
@@ -706,7 +718,8 @@ class _HomeViewState extends State<_HomeView> {
 
   Future<WireGuardKeyPair> _loadOrCreateWireGuardKeyPair() async {
     final userId = await widget.api.currentUserId();
-    final storageKey = '$_wireGuardPrivateKeyPrefix$userId';
+    final storageKey =
+        widget.api.storageKey('$_wireGuardPrivateKeyPrefix$userId');
     final storedPrivateKey = await _storage.read(key: storageKey);
     if (storedPrivateKey != null && storedPrivateKey.isNotEmpty) {
       return _vpn.keyPairFromPrivateKey(storedPrivateKey);
@@ -927,6 +940,18 @@ class _HomeViewState extends State<_HomeView> {
     }
   }
 
+  void _openChecks() {
+    if (_busy || _restoring) return;
+    showDialog<void>(
+        context: context,
+        builder: (_) => ConnectionChecks(
+              api: widget.api.checkReadiness,
+              helper: _vpn.checkInstallation,
+              server: widget.api.hasWireGuardServer,
+              testing: !widget.api.isProduction,
+            ));
+  }
+
   @override
   Widget build(BuildContext context) {
     final connected = _status == VpnStatus.connected;
@@ -948,19 +973,16 @@ class _HomeViewState extends State<_HomeView> {
           VpnStatus.disconnecting => 'Disconnecting',
           VpnStatus.error => 'Connection error',
         },
-        onChecks: transitioning
-            ? null
-            : () => showDialog<void>(
-                context: context,
-                builder: (_) => ConnectionChecks(
-                    api: widget.api.checkReadiness,
-                    helper: _vpn.checkInstallation)),
+        onChecks: transitioning ? null : _openChecks,
+        testing: !widget.api.isProduction,
         refreshingDisabled: transitioning,
         onBack: () => setState(() => _showSettings = false),
         onRefresh: () => unawaited(_accountUsage.refresh()),
       );
     }
     return ConnectionView(
+      testing: !widget.api.isProduction,
+      onChecks: _openChecks,
       status: _status,
       checking: _restoring,
       downRate: connected && _rate.down != null
@@ -974,6 +996,12 @@ class _HomeViewState extends State<_HomeView> {
       serverLabel: _location,
       error: _error,
       recordingNotice: _recordingNotice,
+      noHistory: !canDisconnect &&
+          !transitioning &&
+          !_countersAvailable &&
+          _accountUsage.summary != null &&
+          _accountUsage.summary!.lastSession == null &&
+          _accountUsage.notice == null,
       countersAvailable: _countersAvailable,
       download: _countersAvailable ? _formatBytes(_downloadBytes) : unavailable,
       upload: _countersAvailable ? _formatBytes(_uploadBytes) : unavailable,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/account_usage.dart';
+import 'brand.dart';
 import 'monthly_usage.dart';
 import 'theme.dart';
 
@@ -14,9 +15,10 @@ class SettingsView extends StatelessWidget {
       required this.connectionStatus,
       required this.onBack,
       this.onChecks,
+      this.testing = false,
       this.refreshingDisabled = false,
       required this.onRefresh});
-  final bool refreshingDisabled;
+  final bool refreshingDisabled, testing;
   final VoidCallback? onChecks;
   final AccountUsageStore store;
   final String location, connectionStatus;
@@ -29,13 +31,20 @@ class SettingsView extends StatelessWidget {
           autofocus: true,
           child: Scaffold(
             appBar: AppBar(
-              backgroundColor: AppTheme.backgroundPrimary,
-              title: const Text('Settings'),
+              backgroundColor: AppTheme.backgroundSecondary,
+              title: Text('Settings', style: AppTheme.wordmark),
               actions: [
-                IconButton(
-                    tooltip: 'Connection checks',
-                    onPressed: onChecks,
-                    icon: const Icon(Icons.troubleshoot_outlined)),
+                if (MediaQuery.sizeOf(context).width >= 640 &&
+                    MediaQuery.textScalerOf(context).scale(16) < 24)
+                  TextButton.icon(
+                      onPressed: onChecks,
+                      icon: const Icon(Icons.troubleshoot_outlined, size: 20),
+                      label: const Text('Connection checks'))
+                else
+                  IconButton(
+                      tooltip: 'Connection checks',
+                      onPressed: onChecks,
+                      icon: const Icon(Icons.troubleshoot_outlined)),
                 const SizedBox(width: 12),
               ],
               leading: MergeSemantics(
@@ -51,7 +60,7 @@ class SettingsView extends StatelessWidget {
               final padding = AppTheme.outerPadding(viewport.maxWidth);
               final wide = viewport.maxWidth >= 760 &&
                   MediaQuery.textScalerOf(context).scale(16) / 16 < 1.5;
-              final account = _section('Account', [
+              final account = _section('Account', Icons.person_outline, [
                 _row(
                     context,
                     'Email',
@@ -60,7 +69,7 @@ class SettingsView extends StatelessWidget {
                 _row(context, 'Account type',
                     store.summary?.planName ?? 'Unavailable'),
               ]);
-              final vpn = _section('VPN', [
+              final vpn = _section('VPN', Icons.shield_outlined, [
                 _row(context, 'Location', location),
                 _row(context, 'Connection', connectionStatus),
                 _row(context, 'Protocol', 'WireGuard'),
@@ -71,20 +80,25 @@ class SettingsView extends StatelessWidget {
                     EdgeInsets.symmetric(horizontal: padding, vertical: 16),
                 child: Center(
                     child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 800),
+                  constraints: const BoxConstraints(maxWidth: 940),
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (testing) ...[
+                          const TestNotice(),
+                          const SizedBox(height: 12)
+                        ],
+                        if (wide) const SizedBox(height: 24),
                         if (wide)
                           Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Expanded(child: account),
-                                const SizedBox(width: 32),
+                                const SizedBox(width: 48),
                                 Expanded(child: vpn),
                               ])
                         else ...[account, const SizedBox(height: 16), vpn],
-                        const SizedBox(height: 16),
+                        SizedBox(height: wide ? 28 : 16),
                         const Divider(),
                         const SizedBox(height: 12),
                         MonthlyUsageView(
@@ -102,11 +116,17 @@ class SettingsView extends StatelessWidget {
             })),
           )));
 
-  Widget _section(String title, List<Widget> rows) => Column(
+  Widget _section(String title, IconData icon, List<Widget> rows) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(title, style: AppTheme.sectionTitle),
+          Row(children: [
+            Icon(icon, color: AppTheme.accentPrimary, size: 22),
+            const SizedBox(width: 10),
+            Expanded(child: Text(title, style: AppTheme.sectionTitle)),
+          ]),
           const SizedBox(height: 12),
+          const Divider(),
+          const SizedBox(height: 14),
           ...rows
         ],
       );

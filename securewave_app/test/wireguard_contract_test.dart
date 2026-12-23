@@ -9,6 +9,116 @@ import 'package:securewave_app/services/api_service.dart';
 import 'package:securewave_app/services/vpn_service.dart';
 
 void main() {
+  group('WireGuard availability', () {
+    test('uses the signed-in Linux protocol endpoint without creating a peer',
+        () async {
+      final dio = Dio(BaseOptions(baseUrl: ApiService.productionUrl));
+      final calls = <RequestOptions>[];
+      dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+        calls.add(options);
+        handler.next(options);
+      }));
+      final api = ApiService(dio: dio)..setAccessToken('test-session');
+      for (final enabled in [false, true]) {
+        dio.httpClientAdapter = _TestAdapter(200, {
+          'protocols': [
+            {
+              'protocol': 'wireguard',
+              'enabled': true,
+              'platform_supported': true,
+              'server_enabled': enabled
+            },
+          ]
+        });
+        expect(await api.hasWireGuardServer(), enabled);
+      }
+      expect(calls, hasLength(2));
+      for (final call in calls) {
+        expect(call.method, 'GET');
+        expect(call.path, '/vpn/protocols');
+        expect(call.headers['Authorization'], 'Bearer test-session');
+        expect(call.queryParameters, {'device_type': 'linux'});
+        expect(call.data, isNull);
+      }
+    });
+
+    test('malformed protocol data never claims WireGuard availability',
+        () async {
+      final dio = Dio();
+      for (final protocols in [
+        null,
+        [],
+        [
+          {'protocol': 'wireguard', 'enabled': 'yes'}
+        ],
+        [
+          {
+            'protocol': 'other',
+            'enabled': true,
+            'server_enabled': true,
+            'platform_supported': true
+          }
+        ],
+      ]) {
+        dio.httpClientAdapter = _TestAdapter(200, {'protocols': protocols});
+        await expectLater(ApiService(dio: dio).hasWireGuardServer(),
+            throwsA(isA<ApiException>()));
+      }
+    });
+
+    test(
+        'distinguishes an empty pool from a server setup failure without exposing details',
+        () async {
+      final dio = Dio(BaseOptions(validateStatus: (_) => true));
+      for (final entry in {
+        'No WireGuard servers are available.':
+            'No VPN server is available. Try again later.',
+        'sensitive internal error':
+            'SecureWave could not set up WireGuard on the server. Try again later.',
+      }.entries) {
+        dio.httpClientAdapter = _TestAdapter(503, {
+          'error': {'message': entry.key}
+        });
+        await expectLater(
+            ApiService(dio: dio).fetchWireGuardConfig(publicKey: 'test'),
+            throwsA(isA<ApiException>()
+                .having((e) => e.message, 'message', entry.value)));
+      }
+    });
+
+    test(
+        'production keyring names are preserved and separate from each test service',
+        () {
+      final live = ApiService(baseUrl: ApiService.productionUrl);
+      final local = ApiService(baseUrl: 'http://localhost:8001/api');
+      final other = ApiService(baseUrl: 'http://localhost:8002/api');
+      for (final key in [
+        'access_token',
+        'vpn_baseline_public_ip',
+        'wireguard_private_key_user_1',
+        'monthly_usage_pending_v1_1'
+      ]) {
+        expect(live.storageKey(key), key);
+        expect(local.storageKey(key), isNot(key));
+        expect(local.storageKey(key), isNot(other.storageKey(key)));
+      }
+    });
+
+    testWidgets('test API cannot restore or clear a saved live session',
+        (tester) async {
+      FlutterSecureStorage.setMockInitialValues({'access_token': 'live'});
+      final dio = Dio(BaseOptions(
+          baseUrl: 'http://localhost:8001/api', validateStatus: (_) => true))
+        ..httpClientAdapter = _TestAdapter(401, {'detail': 'expired'});
+      await tester.pumpWidget(SecureWaveApp(api: ApiService(dio: dio)));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Test service'), findsOneWidget);
+      expect(
+          await const FlutterSecureStorage().read(key: 'access_token'), 'live');
+      expect(find.textContaining('expired'), findsNothing);
+    });
+  });
+
   group('registration request', () {
     test('sends only email and password to the production route', () async {
       final adapter = _TestAdapter(201, {'message': 'created'});
@@ -133,7 +243,8 @@ void main() {
   testWidgets('an expired saved session opens sign-in and clears its token',
       (tester) async {
     FlutterSecureStorage.setMockInitialValues({'access_token': 'expired'});
-    final dio = Dio(BaseOptions(validateStatus: (_) => true))
+    final dio = Dio(BaseOptions(
+        baseUrl: ApiService.productionUrl, validateStatus: (_) => true))
       ..httpClientAdapter = _TestAdapter(401, {'detail': 'Invalid token'});
     await tester.pumpWidget(SecureWaveApp(api: ApiService(dio: dio)));
     await tester.pumpAndSettle();

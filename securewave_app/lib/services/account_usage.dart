@@ -83,7 +83,7 @@ class AccountUsageStore extends ChangeNotifier {
   Future<void>? _request;
   bool get refreshing => _request != null;
   int? _owner;
-  String get _key => 'monthly_usage_pending_v1_$_owner';
+  String get _key => api.storageKey('monthly_usage_pending_v1_$_owner');
 
   int get pendingBytes {
     final account = summary;

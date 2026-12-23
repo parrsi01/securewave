@@ -34,6 +34,12 @@ class _Api extends UsageApi {
   _Api() : super(summary());
   Completer<MonthlyAccountUsage>? pending;
   int calls = 0;
+  bool testService = false;
+  @override
+  bool get isProduction => !testService;
+  @override
+  Future<bool> hasWireGuardServer() async => false;
+
   @override
   Future<void> checkSession() async {}
   @override
@@ -47,6 +53,15 @@ class _Api extends UsageApi {
 class _Vpn extends VpnService {
   VpnStatus runtime = VpnStatus.disconnected;
   int disconnects = 0;
+  int ipQueries = 0;
+  @override
+  Future<bool> refreshAvailability() async => true;
+  @override
+  Future<String> getPublicIp() async {
+    ipQueries++;
+    return '192.0.2.1';
+  }
+
   @override
   Future<VpnStatus> refreshRuntimeStatus() async => runtime;
   @override
@@ -62,6 +77,47 @@ class _Vpn extends VpnService {
 void main() {
   setUpAll(loadFixtureFonts);
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  testWidgets('a serverless demo stops before network probing and key creation',
+      (tester) async {
+    final api = _Api()..testService = true;
+    api.data['last_session'] = null;
+    FlutterSecureStorage.setMockInitialValues(
+        {api.storageKey('access_token'): 'demo'});
+    final vpn = _Vpn();
+    await tester.pumpWidget(SecureWaveApp(api: api, vpn: vpn));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('after you connect'), findsOneWidget);
+    expect(find.text('Connection checks'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('connection-action')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('no WireGuard server'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
+    expect(vpn.ipQueries, 0);
+    expect(vpn.disconnects, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('healthy API and helper cannot mask a missing server on a retry',
+      (tester) async {
+    final server = Completer<bool>();
+    var calls = 0;
+    await tester.pumpWidget(fixtureHost(ConnectionChecks(
+        api: () async => true,
+        helper: () async => true,
+        server: () async => ++calls == 1 ? await server.future : true)));
+    await tester.pump();
+    final retry = find.widgetWithText(TextButton, 'Run again');
+    expect(tester.widget<TextButton>(retry).onPressed, isNull);
+    server.complete(false);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No WireGuard server'), findsOneWidget);
+    expect(find.text('Ready'), findsNWidgets(2));
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(find.text('Available for this account'), findsOneWidget);
+    expect(find.textContaining('No WireGuard server'), findsNothing);
+  });
 
   test('rates use elapsed time, omit first sample and reset on rollover', () {
     final rate = TransferRate();

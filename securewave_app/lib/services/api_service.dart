@@ -150,7 +150,7 @@ class WireGuardConfigParameters {
       keepalive: keepalive,
       location:
           rawLocation == null || rawLocation.isEmpty || !_safeValue(rawLocation)
-              ? 'Germany'
+              ? 'SecureWave Network'
               : rawLocation,
     );
   }
@@ -202,13 +202,22 @@ class ApiService {
               ),
             );
 
+  static const productionUrl = 'https://api.securewaveapp.com/api';
   static const apiBaseUrl = String.fromEnvironment(
     'SECUREWAVE_API_BASE_URL',
-    defaultValue: 'https://api.securewaveapp.com/api',
+    defaultValue: productionUrl,
   );
 
   final Dio _dio;
   String? _accessToken;
+
+  bool get isProduction => _dio.options.baseUrl == productionUrl;
+
+  // Preserve installed production credentials. A development API has its own
+  // account IDs, sessions, usage records and WireGuard identity.
+  String storageKey(String key) => isProduction
+      ? key
+      : 'dev_${base64Url.encode(utf8.encode(_dio.options.baseUrl))}_$key';
 
   void setAccessToken(String? token) => _accessToken = token;
 
@@ -239,6 +248,28 @@ class ApiService {
   Future<bool> checkReadiness() async {
     final data = await _request('GET', '/ready', authenticated: false);
     return data['status'] == 'ready' && data['database'] == 'connected';
+  }
+
+  /// Queries eligibility for this account without provisioning a device.
+  /// An unknown response must never be displayed as server availability.
+  Future<bool> hasWireGuardServer() async {
+    final data = await _request('GET', '/vpn/protocols',
+        queryParameters: {'device_type': 'linux'});
+    final protocols = data['protocols'];
+    if (protocols is List) {
+      for (final item in protocols) {
+        if (item is Map && item['protocol'] == 'wireguard') {
+          if (item['enabled'] is bool &&
+              item['server_enabled'] is bool &&
+              item['platform_supported'] is bool) {
+            return item['enabled'] == true &&
+                item['server_enabled'] == true &&
+                item['platform_supported'] == true;
+          }
+        }
+      }
+    }
+    throw const ApiException('Could not check WireGuard availability.');
   }
 
   Future<void> checkSession() async {
@@ -414,8 +445,25 @@ class ApiService {
     if (statusCode == 402 && path.startsWith('/vpn/')) {
       return 'Your 5 GB monthly allowance is used. It renews next month (UTC).';
     }
-    if (statusCode == 503 && path == '/vpn/config') {
-      return 'No VPN server is available. Try again later.';
+    if (path == '/vpn/config') {
+      if (statusCode == 503) {
+        final envelope = responseData is Map ? responseData['error'] : null;
+        final detail = envelope is Map
+            ? envelope['message']
+            : responseData is Map
+                ? responseData['detail']
+                : null;
+        if (detail == 'No WireGuard servers are available.') {
+          return 'No VPN server is available. Try again later.';
+        }
+        return 'SecureWave could not set up WireGuard on the server. Try again later.';
+      }
+      if (statusCode == 403) {
+        return 'Check your plan and device limit before connecting.';
+      }
+      if (statusCode == 409) {
+        return 'This device could not be registered. Check your account or contact support.';
+      }
     }
     if (statusCode >= 500) return 'SecureWave server error.';
     return 'SecureWave could not complete the request (HTTP $statusCode).';

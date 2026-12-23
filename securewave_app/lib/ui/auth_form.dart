@@ -1,22 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'brand.dart';
 import 'theme.dart';
-
-class BrandWordmark extends StatelessWidget {
-  const BrandWordmark({super.key});
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-        label: 'SecureWave',
-        excludeSemantics: true,
-        child: Text.rich(TextSpan(children: [
-          TextSpan(text: 'Secure', style: AppTheme.wordmark),
-          TextSpan(
-              text: 'Wave',
-              style: AppTheme.wordmark.copyWith(color: AppTheme.accentPrimary)),
-        ])),
-      );
-}
 
 class UiFeedback extends StatelessWidget {
   const UiFeedback(this.message, {super.key, this.isError = true});
@@ -93,11 +78,13 @@ class AuthForm extends StatelessWidget {
     required this.onSwitchMode,
     this.error,
     this.notice,
+    this.testing = false,
   });
 
   final GlobalKey<FormState> formKey;
   final List<Widget> fields;
   final bool registering;
+  final bool testing;
   final bool busy;
   final VoidCallback onSubmit;
   final VoidCallback onSwitchMode;
@@ -109,7 +96,10 @@ class AuthForm extends StatelessWidget {
         body: SafeArea(
           child: LayoutBuilder(builder: (context, constraints) {
             final padding = AppTheme.outerPadding(constraints.maxWidth);
-            return SingleChildScrollView(
+            final wide = constraints.maxWidth >= 860 &&
+                constraints.maxHeight >= 520 &&
+                MediaQuery.textScalerOf(context).scale(16) < 21;
+            final form = SingleChildScrollView(
               padding: EdgeInsets.all(padding),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
@@ -128,17 +118,25 @@ class AuthForm extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const Align(
-                                alignment: Alignment.centerLeft,
-                                child: BrandWordmark()),
-                            const SizedBox(height: 20),
+                            if (!wide) ...[
+                              const Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: BrandWordmark()),
+                              const SizedBox(height: 24),
+                            ],
+                            if (testing) ...[
+                              const TestNotice(),
+                              const SizedBox(height: 16)
+                            ],
                             Text(registering ? 'Create account' : 'Sign in',
-                                style: AppTheme.pageTitle),
+                                style: wide
+                                    ? AppTheme.type(34, 600, 1.2, spacing: -.8)
+                                    : AppTheme.pageTitle),
                             const SizedBox(height: 8),
                             Text(
                                 registering
                                     ? 'Get 5 GB of free WireGuard data each month.'
-                                    : 'Use your SecureWave account to connect on Linux.',
+                                    : 'Sign in to use SecureWave VPN on this device.',
                                 style: AppTheme.smallBody),
                             const SizedBox(height: 24),
                             ...fields,
@@ -205,6 +203,31 @@ class AuthForm extends StatelessWidget {
                 ),
               ),
             );
+            if (!wide) return form;
+            return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                      flex: 46,
+                      child: ColoredBox(
+                        color: AppTheme.backgroundSecondary,
+                        child: Stack(children: [
+                          const Positioned.fill(
+                              child: Align(
+                            alignment: Alignment(0, -.36),
+                            child: BrandWordmark(large: true),
+                          )),
+                          Positioned(
+                              bottom: 0,
+                              left: 0,
+                              right: 0,
+                              height: constraints.maxHeight * .43,
+                              child: const WaveArtwork()),
+                        ]),
+                      )),
+                  const VerticalDivider(width: 1),
+                  Expanded(flex: 54, child: form),
+                ]);
           }),
         ),
       );

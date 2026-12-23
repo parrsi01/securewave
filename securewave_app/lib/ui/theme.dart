@@ -6,10 +6,10 @@ abstract final class AppTheme {
   static const surfacePrimary = Color(0xFF080F20);
   static const surfaceElevated = Color(0xFF0C172B);
   static const surfaceInteractive = Color(0xFF10213A);
-  static const borderSubtle = Color(0xFF0F1E3A);
+  static const borderSubtle = Color(0xFF1A2C44);
   static const borderStrong = Color(0xFF617E9E);
-  static const textPrimary = Color(0xFFD0E8FF);
-  static const textSecondary = Color(0xFF8BA9C7);
+  static const textPrimary = Color(0xFFE1EFFF);
+  static const textSecondary = Color(0xFF99B3CC);
   static const textMuted = Color(0xFF7896B5);
   static const accentPrimary = Color(0xFF00B4FF);
   static const accentHover = Color(0xFF33C3FF);
@@ -55,7 +55,7 @@ abstract final class AppTheme {
         color: color,
       );
 
-  static TextStyle get wordmark => type(20, 600, 1.25);
+  static TextStyle get wordmark => type(21, 600, 1.25, spacing: -.5);
   static TextStyle get pageTitle => type(28, 600, 1.25, spacing: -.3);
   static TextStyle get sectionTitle => type(18, 600, 1.35);
   static TextStyle get body => type(16, 400, 1.5);
@@ -71,7 +71,7 @@ abstract final class AppTheme {
     final ordinaryButton = ButtonStyle(
       minimumSize: const WidgetStatePropertyAll(Size(44, 52)),
       padding: const WidgetStatePropertyAll(
-          EdgeInsets.symmetric(horizontal: 16, vertical: 16)),
+          EdgeInsets.symmetric(horizontal: 16, vertical: 14)),
       shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(borderRadius: BorderRadius.circular(6))),
       textStyle: WidgetStatePropertyAll(button),

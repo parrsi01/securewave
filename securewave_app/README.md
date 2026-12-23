@@ -24,6 +24,20 @@ For a development launch, run `make linux-runtime-install` and
 `SECUREWAVE_API_BASE_URL=https://api.securewaveapp.com/api make flutter-run`
 from the repository root. Use the installed package for release acceptance.
 
+## If Connect fails
+
+Open **Connection checks** on the VPN screen or in Settings. API and Linux
+helper health are independent of server availability. The WireGuard server
+check uses the signed-in account and makes a read-only request. A listed
+server still needs to accept the device and pass the tunnel checks.
+
+A yellow **Test service** message indicates a custom API build. Local test
+accounts are separate from live accounts. A development database can accept
+a sign-in without having any WireGuard servers. Use the live build and your
+SecureWave account to connect to the public service. Test builds now keep
+their session, usage preview and WireGuard key under API-specific names.
+Existing test accounts may need to sign in again.
+
 See [the release procedure](../docs/development/releasing.md),
 [current validation](../docs/current-state.md), and
 [the architecture report](../docs/research/README.md).

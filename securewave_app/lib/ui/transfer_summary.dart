@@ -54,7 +54,7 @@ class TransferSummary extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(children: [
-              Icon(icon, size: 16, color: AppTheme.textSecondary),
+              Icon(icon, size: 18, color: AppTheme.accentPrimary),
               const SizedBox(width: 4),
               Flexible(child: Text(label, style: AppTheme.smallBody)),
             ]),
@@ -64,7 +64,7 @@ class TransferSummary extends StatelessWidget {
                     ? (compact
                         ? AppTheme.transfer.copyWith(fontSize: 22)
                         : AppTheme.transfer)
-                    : AppTheme.smallBody),
+                    : AppTheme.body.copyWith(color: AppTheme.textSecondary)),
             if (rate != null)
               Text(rate,
                   style: AppTheme.caption.copyWith(

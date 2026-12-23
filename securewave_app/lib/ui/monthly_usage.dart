@@ -83,7 +83,8 @@ class MonthlyUsageView extends StatelessWidget {
                 child: LinearProgressIndicator(
                   key: const ValueKey('monthly-usage-bar'),
                   value: percent,
-                  minHeight: 8,
+                  minHeight: 7,
+                  borderRadius: BorderRadius.circular(4),
                   color: store.limitReached
                       ? AppTheme.warning
                       : AppTheme.accentPrimary,

@@ -51,6 +51,7 @@ void main() {
                 monthlyUsage: MonthlyUsageView(
                     store: store, onRefresh: () {}, compact: true),
                 onSettings: () {},
+                onChecks: () {},
                 onToggle: () {},
                 onLogout: () {});
         await tester.pumpWidget(fixtureHost(page));

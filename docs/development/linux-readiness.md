@@ -90,6 +90,19 @@ acceptance. No new public release was made. Resolve outstanding backend
 dependency alerts and review the product's free-use terms before broad public
 rollout. The [repository license](../../LICENSE) currently reserves all rights.
 
+## Follow-up on the connection failure
+
+A local test account could sign in while its database listed zero VPN servers.
+The API and Linux helper checks both passed in that state. Reproducing Connect
+in the updated isolated Linux window showed the missing server in diagnostics
+and a test-service message on the VPN screen. The app now checks eligible
+WireGuard servers before opening a tunnel on a test backend. The production
+configuration request remains authoritative for live connections.
+
+The package results above apply to the linked app commit. Repeat installed
+and authenticated tests on builds that include the redesigned screens and
+server check before publishing them.
+
 ## Building from a clean checkout
 
 Install Flutter 3.41.4, clang, CMake, Ninja, pkg-config, GTK 3 and libsecret
